@@ -427,10 +427,39 @@ swap = true;
 }
 if (swap) picks.push_back((int)i);
 }
-// 【官方规则】制衡可弃置装备区的牌；AI 在自己受伤且装备白银狮子时换掉装备触发回血+过牌
+// 【官方规则】制衡可弃置装备区的牌（AI 对装备区的评估）：
+// 1) 自己受伤且装备【白银狮子】：弃置回血 + 过牌；
+// 2) 手中有同槽位更强装备（武器/防具按 weaponRank/armorRank）：弃置当前较弱装备腾位并白赚一张牌。
 if (current->hp < current->maxHp && current->armorType() == CARD_BAIYIN_SHI) {
 picks.push_back(equipZoneIndex(current, 1));
 }
+if (current->hasWeapon()) {
+int curRank = weaponRank((CardType)current->weaponType());
+bool hasBetter = false;
+for (size_t i = 0; i < current->handCards.size(); ++i) {
+if (isWeaponCard(current->handCards[i].type) && weaponRank(current->handCards[i].type) > curRank) {
+hasBetter = true; break;
+}
+}
+if (hasBetter) picks.push_back(equipZoneIndex(current, 0));
+}
+if (current->hasArmor()) {
+int curRank = armorRank((CardType)current->armorType());
+bool hasBetter = false;
+for (size_t i = 0; i < current->handCards.size(); ++i) {
+if (isArmorCard(current->handCards[i].type) && armorRank(current->handCards[i].type) > curRank) {
+hasBetter = true; break;
+}
+}
+if (hasBetter) {
+int r = equipZoneIndex(current, 1);
+bool already = false;
+for (size_t k = 0; k < picks.size(); ++k) if (picks[k] == r) already = true;
+if (!already) picks.push_back(r);
+}
+}
+sort(picks.begin(), picks.end());
+picks.erase(unique(picks.begin(), picks.end()), picks.end());
 return picks;
 }
 
@@ -448,7 +477,7 @@ bool jiuCombo = (opponent != NULL && canShaNow && !current->hasUsedJiu && shaInR
 int best = -1, bestCost = 100000;
 for (size_t i = 0; i < current->handCards.size(); ++i) {
 const Card& c = current->handCards[i];
-if (c.red) continue; // 【奇袭】只能转化黑色手牌
+if (c.red) continue; // 【奇袭】只能转化黑色牌
 CardType t = c.type;
 if (t == CARD_TAO || t == CARD_SHAN || t == CARD_WUXIE) continue; // 保命牌不拿去奇袭
 int cost = aiKeepValue(current, t);
@@ -462,6 +491,15 @@ cost = jiuCombo ? 58 : 34;                                    // 能酒杀则保
 cost = 42;
 }
 if (cost < bestCost) { bestCost = cost; best = (int)i; }
+}
+// 【官方规则】奇袭可用装备区里的黑色牌当【过河拆桥】：按装备槽位评估保留价值
+const std::optional<Card>* slots[4] = { &current->weapon, &current->armor, &current->offMount, &current->defMount };
+for (int k = 0; k < 4; ++k) {
+if (!slots[k]->has_value()) continue;
+if ((**slots[k]).red) continue;
+int r = equipZoneIndex(current, k);
+int cost = aiEquippedCardKeepValue(current, k, **slots[k]);
+if (cost < bestCost) { bestCost = cost; best = r; }
 }
 int threshold = targetingAllyJudge ? 60 : 55;
 return (bestCost < threshold) ? best : -1;
@@ -698,7 +736,10 @@ cout << "AI 应对【鬼才】：" << lt->name << " 有手牌可以改判，【�
 } else {
 int gi = aiPickGuoseCard(current, opponent, false);
 if (gi != -1) {
-cout << "AI 决策(国色)：将方块手牌" << cardLabel(current->handCards[gi])
+Card gc;
+ownCardAt(current, gi, gc);
+cout << "AI 决策(国色)：将方块牌" << cardLabel(gc)
+<< (gi >= (int)current->handCards.size() ? "（装备区）" : "")
 << " 当【乐不思蜀】对 " << lt->name << " 使用。" << endl;
 useGuoseAsLebu(current, lt, gi);
 continue;
@@ -743,7 +784,10 @@ if (qt != NULL && aiWorthDisrupting(qt, false, current)) {
 bool allyJudge = sameTeam(current, qt);
 int qi = aiPickQixiCard(current, opponent, allyJudge);
 if (qi != -1) {
-cout << "AI 决策(奇袭)：将黑色手牌" << cardLabel(current->handCards[qi])
+Card qc;
+ownCardAt(current, qi, qc);
+cout << "AI 决策(奇袭)：将黑色牌" << cardLabel(qc)
+<< (qi >= (int)current->handCards.size() ? "（装备区）" : "")
 << " 当【过河拆桥】对 " << (allyJudge ? "队友 " : "") << qt->name << " 使用。" << endl;
 useQixiAsGuohe(current, qt, qi);
 continue;

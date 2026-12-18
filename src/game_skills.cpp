@@ -151,7 +151,9 @@ if (pick == -1 || !takeCardByIndex(target, pick, false, current)) cout << "  对
 }
 
 // ==================== 大乔【国色】：方块手牌当【乐不思蜀】使用 ====================
-// AI 挑一张适合当【乐不思蜀】的方块手牌：跳过【桃】【闪】【无懈可击】等保命牌，取保留价值最低者
+// AI 挑一张适合当【乐不思蜀】的方块牌（r 编号：手牌或装备区）：
+// 优先手牌（跳过【桃】【闪】【无懈可击】等保命牌，取保留价值最低者）；
+// 没有合适手牌时才考虑装备区里的方块牌（按装备槽位价值评估，避免把关键装备当掉）。
 int Game::aiPickGuoseCard(Player* current, Player* opponent, bool targetingAllyJudge) {
 (void)opponent; (void)targetingAllyJudge;
 if (current == NULL) return -1;
@@ -162,6 +164,15 @@ if (c.suit != SUIT_DIAMOND) continue;
 if (c.type == CARD_TAO || c.type == CARD_SHAN || c.type == CARD_WUXIE) continue;
 int v = aiKeepValue(current, c.type);
 if (v < bestVal) { bestVal = v; best = (int)i; }
+}
+if (best != -1) return best;
+const std::optional<Card>* slots[4] = { &current->weapon, &current->armor, &current->offMount, &current->defMount };
+for (int k = 0; k < 4; ++k) {
+if (!slots[k]->has_value()) continue;
+const Card& c = **slots[k];
+if (c.suit != SUIT_DIAMOND) continue;
+int v = aiEquippedCardKeepValue(current, k, c) + 10; // 装备优先保留，仅在没有可用手牌时考虑
+if (v < bestVal) { bestVal = v; best = equipZoneIndex(current, k); }
 }
 return best;
 }

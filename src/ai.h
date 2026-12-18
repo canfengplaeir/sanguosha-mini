@@ -310,6 +310,22 @@ case CARD_TIESUO: return 24;
         return 30;
     }
 }
+// AI 对“装备区某槽位上这张牌”的保留价值（0 武器 1 防具 2 进攻马 3 防御马）：
+// 用于制衡是否换掉、奇袭/国色是否把装备区牌当成本时的统一评估。
+inline int aiEquippedCardKeepValue(Player* self, int slot, const Card& c) {
+switch (slot) {
+case 0: return 30 + weaponRank(c.type) * 4; // 寒冰剑 34 ... 诸葛连弩 62
+case 1:
+if (c.type == CARD_BAIYIN_SHI) return (self != NULL && self->hp < self->maxHp) ? 22 : 42; // 受伤时换掉回血
+if (c.type == CARD_TENGJIA) return 50;
+if (c.type == CARD_RENWANG_DUN) return 52;
+if (c.type == CARD_BAGUA_ZHEN) return 58;
+return 45;
+case 2: return 38; // 进攻马
+case 3: return 42; // 防御马
+default: return 45;
+}
+}
 // 一张（虚拟）【杀】在当前局面下能否真正生效（仁王盾 / 藤甲 / 青釭剑 / 朱雀羽扇）
 inline bool shaCardEffective(Player* self, Player* opp, const Card& vSha) {
 if (self->weaponType() == CARD_QINGGANG) return true;
