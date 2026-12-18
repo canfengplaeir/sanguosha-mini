@@ -1,13 +1,22 @@
 # 三国杀 · 极简版（正式版 1.2）
 
-军争篇官方真牌堆（1v1 153 张不含坐骑 / 多人模式 160 张含官方 7 张坐骑）、**27 名武将**（五虎上将 + 标准版 21 名，其中 26 名具名武将进入「标将池」，开局随机抽 5 名供玩家五选一）、
+军争篇官方真牌堆（1v1 153 张不含坐骑 / 多人模式 160 张含官方 7 张坐骑）、**28 名武将**（27 名具名武将进入「标将池」：五虎上将 + 标准版补齐 + 袁术，开局随机抽 5 名供玩家五选一）、
 **1v1 单挑 / 无限火力 / 2v2 团队战 / 5 人、8 人身份局**、距离系统与座位位置显示、C++17 多文件工程。
 
-当前版本：**v1.2.4**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
+当前版本：**v1.2.5**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
 
 ## 更新日志
 
 > 约定：每次更新必须递增根目录 `VERSION`，并在本节顶部按版本号记录变更（详见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 第 4 节）。
+
+### v1.2.5（2026-12-18）
+
+**新增：周瑜（英姿 / 反间）**
+- 补齐标准版武将周瑜（吴 · 3 血，主动技能快捷键 `f`）：注册表扩展至 28 名武将，标将池 27 名具名武将（下标 1~27）。
+- 【英姿】：摸牌阶段，你可以额外摸一张牌（AI 必发动，玩家确认）。
+- 【反间】：出牌阶段限一次，令一名其他角色选择一种花色，然后该角色获得你的一张手牌并展示之，若花色不吻合则你对其造成 1 点伤害；目标 AI 选择周瑜手牌中数量最多的花色，周瑜 AI 给出异色且保留价值最低的牌并仅在拥有至少两种花色时发动；展示牌记入所有其他角色的明牌记忆。
+- 状态与快照：新增 `Player::fanjianUsed`（回合开始时重置），`SGS_SNAPSHOT` 升级为 **2**（快照保留反间状态与展示明牌记忆）。
+- 自检：新增周瑜注册/标将池、英姿摸牌、反间 AI 命中/花色吻合/每回合限一次/无手牌边界/快照 round-trip 场景（`--verify` 422 项）。
 
 ### v1.2.4（2026-12-18）
 
@@ -60,7 +69,7 @@
 | `src/rng.h` | 跨平台确定性随机源：`xoshiro256**` + 拒绝采样 `below()` + Fisher-Yates 洗牌 + `deriveSeed()`；不依赖标准库分布/洗牌实现 |
 | `src/console.h` / `console.cpp` | 控制台输入输出抽象：`ConsoleInput` 接口（脚本化随机输入可注入）、`ScopedCoutCapture` 输出捕获 RAII |
 | `src/player.h` / `player.cpp` | 角色状态：手牌、`std::optional<Card>` 装备槽、队伍、`knownOppOwner` 明牌牌主、`gainCard()` 统一入牌、`takeHandCardAt()` 边界检查与手牌账本、手牌展示顺序 `handDisplayOrder`、响应与伤害结算 |
-| `src/general.h` / `general.cpp` | 武将接口与 27 名武将技能（五虎上将 + 标准版 26 将补齐）、`GeneralPoolRegistry` 标将池（26 名具名武将，`drawFromPool()` 不重复随机抽样）、`GeneralRegistry` |
+| `src/general.h` / `general.cpp` | 武将接口与 28 名武将技能（五虎上将 + 标准版补齐 + 周瑜/袁术）、`GeneralPoolRegistry` 标将池（27 名具名武将，`drawFromPool()` 不重复随机抽样）、`GeneralRegistry` |
 | `src/mode.h` / `mode.cpp` | 模式接口与「1v1 单挑 / 无限火力 / 2v2 团队战 / 5 人、8 人身份局」；`ModeRegistry` 用 `unique_ptr` 持有，胜负判定按队伍或身份阵营 |
 | `src/ai.h` / `ai.cpp` | AI 记牌器（多人版未知牌池 `buildUnknownPoolAll`）、概率估算与超几何分布、目标评分、各武将 AI、装备/坐骑价值评分、出牌阶段主循环 `aiPlayPhase`、`IgnoreArmorGuard` RAII 守卫 |
 | `src/game.h` | `Game` 规则内核接口（`Game(seed)` 可复现构造、`Rng rng`、`randomInt`、`validateInvariants`、`InvariantViolation`）、`DamageSourceGuard`、`GameMode` 钩子接口与座次/目标/结算相关声明 |
@@ -110,7 +119,7 @@ ctest --test-dir build --output-on-failure
 ./sgs_selftest --replay <gameSeed> --mode duel|barrage|team|identity5|identity8 --policy ai|script --out failures
 ```
 
-`--verify` 当前共 **382 项检查**（含五种模式快照变形测试、身份局/方天画戟/规则场景矩阵、输入录制回放与 delta-debug 合成测试）。
+`--verify` 当前共 **422 项检查**（含五种模式快照变形测试、身份局/方天画戟/周瑜技能/规则场景矩阵、输入录制回放与 delta-debug 合成测试）。
 
 - **确定性**：每局使用 `Game(seed)` 自有 `Rng`（xoshiro256** + 拒绝采样 + 自实现洗牌），洗牌/选将/判定/随机选牌全部可复现。
 - **不变量与快速失败**：`Game::validateInvariants()` 在发牌后、每回合结束与终局执行；失败抛 `InvariantViolation`（普通游戏未捕获即快速失败，自检捕获后落盘）。检查项：牌数守恒（按实体牌型）、`uid` 唯一、手牌账本守恒 `totalDrawn+gainedCount-totalUsed==handCards.size()`、`leftByType` 汇总一致、体力范围、座位/队伍/主公、明牌记忆无重复/无过期。
@@ -118,7 +127,7 @@ ctest --test-dir build --output-on-failure
 - **失败制品**：`failures/<mode>-<policy>-<seed>/report.txt`（含错误、masterSeed、复现命令）与 `transcript.txt`（完整对局输出）；`--replay` 单局复现。
 - **测试测试器**：`--verify` 对 `validateInvariants` 注入缺牌、重复 uid、账本漂移、体力越界、幽灵/重复明牌记忆等故障，确认必被拦截。
 - **快照/恢复变形测试**（`--verify` 内置）：`Game::runLoop()` 在每次完整回合边界调用可选 `turnBoundaryHook`；测试在第 1/2/3 个回合边界保存快照并中断，再用 `Game(0).loadSnapshot()` 恢复到全新对象、`runLoop()` 续跑，断言**中断前缀 + 续跑输出 == 不中断整局输出（逐字节）**、快照 round-trip 稳定、恢复后通过不变量校验。覆盖全部 5 种模式（1v1 / 无限火力 / 2v2 / 5 人身份局 / 8 人身份局），含虚拟【乐不思蜀】、明牌记忆牌主指针、横置/装备/账本等状态；损坏快照（乱码/未来版本/截断/重复 uid）必须被 `loadSnapshot` 拒绝。
-- **规则场景矩阵**：`--verify` 覆盖火攻自攻、集智无懈、洛神判定+鬼才改判、制衡白银狮子、急救红装备、奇袭/国色装备转化、武圣装备区红牌（主动/响应/借刀、朱雀扇本体不计武器效果）、流离弃武器后的攻击范围、铁索+藤甲传导、刚烈/反馈对自伤的防递归守卫、AI 装备区评估、方天画戟最后手牌多目标等官方 FAQ 场景。
+- **规则场景矩阵**：`--verify` 覆盖火攻自攻、集智无懈、洛神判定+鬼才改判、制衡白银狮子、急救红装备、奇袭/国色装备转化、武圣装备区红牌（主动/响应/借刀、朱雀扇本体不计武器效果）、流离弃武器后的攻击范围、铁索+藤甲传导、刚烈/反馈对自伤的防递归守卫、AI 装备区评估、方天画戟最后手牌多目标、周瑜【英姿】额外摸牌与【反间】花色判定/明牌记忆/快照等官方 FAQ 场景。
 - **输入录制 / 回放 / 自动缩小**：`ScriptedInput` 记录每条动作（菜单选择 / 原始命令词）；`ReplayInput` 可按动作序列重放同一局（`--verify` 断言回放与原始运行逐字节一致）。`script` 策略失败时自动用经典 **delta-debug（ddmin）** 把录制输入缩到 1-minimal，失败制品额外输出 `input.txt`（原始）与 `input_min.txt`（最小复现）并在报告中给出动作数；`shrinkActions` 有合成谓词单测。
 
 - **AI 装备区评估**：`aiEquippedCardKeepValue()` 统一评估装备槽价值——制衡会换掉“手牌有更强同槽装备”的旧武器/旧防具与受伤时的【白银狮子】；奇袭在黑色手牌没有更划算选择时会用装备区黑牌当【过河拆桥】；国色优先用方块手牌，没有时回退到方块装备。
@@ -126,7 +135,7 @@ ctest --test-dir build --output-on-failure
 
 ## 武将池与选将（标将池随机 5 选 1）
 
-- 具名武将（关羽 / 张飞 / 赵云 / 马超 / 黄忠 / 孙权 / 甘宁 / 黄盖 / 甄姬 / 郭嘉 / 曹操 / 张辽 / 诸葛亮 / 吕布 / 夏侯惇 / 陆逊 / 司马懿 / 许褚 / 大乔 / 袁术 / 刘备 / 黄月英 / 孙尚香 / 吕蒙 / 华佗 / 貂蝉，注册表下标 1~26）通过 `StandardGeneral::inStandardPool()` 标记进入 **「标将池」**（共 26 名）；占位用的「无名武将」（下标 0）不进池。
+- 具名武将（关羽 / 张飞 / 赵云 / 马超 / 黄忠 / 孙权 / 甘宁 / 黄盖 / 甄姬 / 郭嘉 / 曹操 / 张辽 / 诸葛亮 / 吕布 / 夏侯惇 / 陆逊 / 司马懿 / 许褚 / 大乔 / 袁术 / 刘备 / 黄月英 / 孙尚香 / 吕蒙 / 华佗 / 貂蝉 / 周瑜，注册表下标 1~27）通过 `StandardGeneral::inStandardPool()` 标记进入 **「标将池」**（共 27 名）；占位用的「无名武将」（下标 0）不进池。
 - 开局选将时，`Game::chooseGenerals()` 调用 `GeneralPoolRegistry::drawFromPool(standard(), 5)` 用 Fisher-Yates 洗牌**随机抽取 5 名互不重复的候选**，玩家从 5 名中选 1（输入 1~5；输入流结束或无效时默认第 1 个候选），并显示每名候选的体力上限与技能说明。
 - 其余角色（1v1 的电脑、2v2 的三个 AI 座位）同样从标将池中随机选取，且**不与已被选走的武将重复**；池子被选空时才退回全体候选。全 AI 的「静默模拟」与压力测试也自动走标将池选将。
 - 扩展方式：把新武将改为继承 `StandardGeneral`（覆盖 `inStandardPool()` 返回 true）即自动进入标将池；也可用 `GeneralPoolRegistry::registerPool()` 登记新的自定义武将池。
@@ -167,7 +176,7 @@ ctest --test-dir build --output-on-failure
 - 准备阶段/摸牌阶段技能（张辽【突袭】、诸葛亮【观星】、甄姬【洛神】）在对应时机自动询问玩家是否发动，AI 自动决策；
 - 【闪】【无懈可击】为响应牌，仅在响应时机询问，标注「响应牌（不可主动打出）」。
 
-## 武将一览（27 名）
+## 武将一览（28 名）
 
 | 武将 | 体力 | 技能 |
 | --- | --- | --- |
@@ -198,6 +207,7 @@ ctest --test-dir build --output-on-failure
 | 吕蒙 | 4 | 【克己】若你未于出牌阶段内使用或打出过【杀】，你可以跳过弃牌阶段（AI 自动跳过，玩家询问） |
 | 华佗 | 3 | 【急救】你的回合外，可以将一张红色牌（手牌或装备区）当【桃】使用（濒死自救/救人均可）；【青囊】出牌阶段限一次，弃置一张手牌令一名已受伤角色回复 1 点体力（手牌快捷键 q；AI 仅救自己或队友） |
 | 貂蝉 | 3 | 【离间】出牌阶段限一次，弃置一张牌并选择两名男性角色，令其中一名视为对另一名使用【决斗】（手牌快捷键 l；不走无懈可击）；【闭月】结束阶段结束时摸一张牌（AI 必发动，玩家确认） |
+| 周瑜 | 3 | 【英姿】摸牌阶段，你可以额外摸一张牌（AI 必发动，玩家确认）；【反间】出牌阶段限一次，令一名其他角色选择一种花色，然后其获得你的一张手牌并展示，若花色不吻合则你对其造成 1 点伤害（手牌快捷键 f；AI 仅在拥有至少两种花色时发动并给出异色低价值牌） |
 
 ## 第五批武将规则（刘备 / 黄月英 / 孙尚香 / 吕蒙 / 华佗 / 貂蝉，补齐标准版 26 将）
 
@@ -212,6 +222,18 @@ ctest --test-dir build --output-on-failure
 - **华佗【急救】**：你的回合外，你可以将一张红色手牌当【桃】使用（含濒死阶段自救与救他人；自己回合内不可用）。实现 `canUseJijiu`（`currentTurnPlayer != 自己`）、`pickJijiuRedCard` 与濒死结算两阶段接入；AI 必用，玩家在濒死菜单选 3 / 救援菜单选 2 并选择红色手牌。**对手 AI**：对华佗出【杀】时若其体力 ≤2 且红色手牌非空，目标评分 -20；面对孙权主公（有救援）且体力 ≤1 的目标评分 -10。
 - **貂蝉【离间】**：出牌阶段限一次，弃置一张牌并选择两名男性角色，令其中一名视为对另一名使用【决斗】（无伤害来源牌、不经过【无懈可击】；【无双】需两张杀、【裸衣】+1 伤害等正常结算；目标不能为空城诸葛亮）。实现 `useLijianSkill` + `duelLoop`（决斗公共结算函数，【离间】与【决斗】共用）。AI 仅在 2v2 有两名敌方男性时发动，选其中手牌最少者为目标、另一名为决斗使用者，弃牌代价 >70 且非残血时跳过；玩家快捷键 `l`，先选弃牌，再选甲（决斗使用者）、乙（目标）。
 - **貂蝉【闭月】**：结束阶段结束时，你可以摸一张牌。实现 `GeneralDiaoChan::onEndPhase`（在 `discardPhase` 之后调用）；AI 必发动，玩家确认。**对手 AI**：敌方男性且场上存在貂蝉时【杀】保留价值 +5（防【离间】被迫内耗）。
+
+## 第六批武将规则（周瑜，补齐标准版武将）
+
+- **周瑜（3 血 · 吴）**：标准版最后一名补齐的武将，快捷键 `f` 发动【反间】；AI 威胁评估 +2。
+- **【英姿】**：摸牌阶段，你可以额外摸一张牌。实现 `GeneralZhouYu::onDrawPhase`（接管摸牌阶段摸 `drawCount()+1` 张；AI 必发动并打印决策，玩家通过 `skillConfirm` 确认；与【庸肆】等不叠加，因为技能优先接管摸牌阶段）。自检验证 AI 摸 3 张且摸牌账本 +3。
+- **【反间】**：出牌阶段限一次，你可以令一名其他角色选择一种花色，然后该角色获得你的一张手牌并展示之，若此牌与所选花色不吻合，则你对其造成 1 点伤害。实现 `Game::useFanjianSkill` + `Player::fanjianUsed`（回合开始重置）：
+  - 目标先选花色：AI 目标选择周瑜手牌中数量最多的花色（平局按 黑桃→红桃→梅花→方块 取先者）；玩家目标通过四选一菜单选择。
+  - 周瑜交出一张手牌：AI 优先从“花色不同于所选花色”的手牌中取 `aiKeepValue` 最低者（确保造成伤害），且仅当自己手牌至少含两种花色时才发动（否则对方选同花色即可避免伤害，白送手牌）；玩家从手牌中自选（必选，不提供取消）。
+  - 牌离开周瑜手牌（`takeHandCardAt(idx, false)`，计入 `totalUsed`）→ 目标 `gainCard(c, false)`（计入 `gainedCount`），不进入弃牌堆；展示后所有其他角色经 `noteKnownCard` 记住该牌现在在目标手中。
+  - 花色不吻合时周瑜对其造成 1 点技能伤害：清空 `hasDamageCard` 并通过 `DamageSourceGuard` 指定伤害来源（伤害无牌，避免【奸雄】误拿此前结算的牌）；可正常触发【反馈】【刚烈】等受伤/濒死结算。
+  - 每回合限一次（再次输入 `f` 提示已发动）；无手牌或无其他存活角色时不可发动。
+- **快照**：`SGS_SNAPSHOT` 版本升至 **2**，`pflags` 新增 `fanjianUsed`；旧版本快照会被 `loadSnapshot` 拒绝。
 
 ## 主公 / 身份 / 拼点（身份局已可玩）
 
@@ -230,7 +252,7 @@ ctest --test-dir build --output-on-failure
 - **边界检查单一入口**：移除手牌统一走 `Player::takeHandCardAt`（越界报错拒绝）、玩家选牌统一走 `Game::playerPickHandCard`（过滤越界/重复候选）、装备/弃牌/取牌入口 `equipCard`/`discardOwnCardAt`/`takeCardByIndex` 均先校验参数；【火攻】结算中若目标因打出【无懈可击】而空手，直接失效而不是越界访问；
 - 装备槽为 `std::optional<Card>`，`hasWeapon()/weaponType()/hasArmor()/armorType()` 访问；
 - 入牌统一走 `Player::gainCard(card, fromDraw)`；出牌统一走 `Game::consumeHandCard(...)`；
-- 随机统一走 `g_rng`（`seedRng` 可复现）；`Game` 遵守 Rule of Five（拷贝/移动禁用），玩家对象 `unique_ptr` 持有；
+- 随机统一走 `Game::rng`（xoshiro256** 固定算法，随 `Game` 持有、可快照/可复现）；`Game` 遵守 Rule of Five（拷贝/移动禁用），玩家对象 `unique_ptr` 持有；
 - 规则内核不直接依赖 `std::cin`，未来图形/网络前端可实现 `ConsoleInput` 注入；
 - 多人扩展入口：`Game::addSeat()` 登记座位（自动按 `(seat-1)%2` 分配队伍），`ModeRegistry::registerMode()` 登记新模式；
 - 装备区在「手牌之后」按 **武器 → 防具 → 进攻马 → 防御马** 顺序编号（`Game::equipZoneIndex(p, zone)`）。
