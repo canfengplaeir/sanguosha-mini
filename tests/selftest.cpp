@@ -14,6 +14,8 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <iomanip>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -24,7 +26,15 @@ using namespace std;
 
 namespace {
 
+// 一条可回放的输入动作：kind=0 表示菜单选择结果（readChoice），kind=1 表示原始命令词（readToken）
+struct InputAction {
+    int kind;
+    int choice;
+    std::string token;
+};
+
 // 随机玩家输入源：模拟真人通过控制台菜单输入（合法/取消/垃圾/EOF），用于覆盖 human 交互路径。
+// 同时记录产生的每条动作（recorded()），供失败复现与自动缩小（delta-debug）使用。
 class ScriptedInput : public ConsoleInput {
 public:
     ScriptedInput(uint64_t seed, int budget = 6000)
@@ -35,13 +45,16 @@ public:
         --tokensLeft;
         if (lo > hi) { lo = 0; hi = 0; }
         if (lo <= 0) {
-            if (hi <= 0) { out = 0; return true; }
-            if (rng.below(10) == 0) { out = 0; return true; } // cancel / decline
-            out = 1 + rng.below(hi);
-            if (rng.below(8) == 0) out = hi;                  // sometimes pick last option
-            return true;
+            if (hi <= 0) out = 0;
+            else if (rng.below(10) == 0) out = 0; // cancel / decline
+            else {
+                out = 1 + rng.below(hi);
+                if (rng.below(8) == 0) out = hi;  // sometimes pick last option
+            }
+        } else {
+            out = lo + rng.below(hi - lo + 1);
         }
-        out = lo + rng.below(hi - lo + 1);
+        actions.push_back(InputAction{0, out, ""});
         return true;
     }
 
@@ -49,18 +62,48 @@ public:
         if (tokensLeft <= 0) return false;
         --tokensLeft;
         int r = rng.below(24);
-        if (r < 4) { out = "0"; return true; }                       // end play phase
-        if (r < 14) { out = to_string(1 + rng.below(12)); return true; } // hand number / out-of-range number
-        static const char keys[] = "hHzZsSrRjJgGqQlLkKcCxX";
-        out = string(1, keys[rng.below((int)sizeof(keys) - 1)]);       // hotkeys / uppercase / junk
+        if (r < 4) out = "0";                       // end play phase
+        else if (r < 14) out = to_string(1 + rng.below(12)); // hand number / out-of-range number
+        else {
+            static const char keys[] = "hHzZsSrRjJgGqQlLkKcCxX";
+            out = string(1, keys[rng.below((int)sizeof(keys) - 1)]); // hotkeys / uppercase / junk
+        }
+        actions.push_back(InputAction{1, 0, out});
         return true;
     }
 
     int left() const { return tokensLeft; }
+    const std::vector<InputAction>& recorded() const { return actions; }
 
 private:
     Rng rng;
     int tokensLeft;
+    std::vector<InputAction> actions;
+};
+
+// 回放录制下来的动作序列（自动缩小的候选输入）：菜单选择按当前 [lo,hi] 钳制，种类不匹配时给安全默认值
+class ReplayInput : public ConsoleInput {
+public:
+    explicit ReplayInput(const std::vector<InputAction>& a) : actions(a), pos(0) {}
+    bool readChoice(int lo, int hi, int &out) override {
+        if (pos >= actions.size()) return false;
+        const InputAction& a = actions[pos++];
+        if (lo > hi) { lo = 0; hi = 0; }
+        int v = (a.kind == 0) ? a.choice : (lo <= 0 ? 0 : lo);
+        if (v < lo) v = lo;
+        if (v > hi) v = hi;
+        out = v;
+        return true;
+    }
+    bool readToken(std::string &out) override {
+        if (pos >= actions.size()) return false;
+        const InputAction& a = actions[pos++];
+        out = (a.kind == 1) ? a.token : std::string("0");
+        return true;
+    }
+private:
+    const std::vector<InputAction>& actions;
+    size_t pos;
 };
 
 class ScopedConsoleInput {
@@ -93,25 +136,22 @@ string hexU64(uint64_t v) {
     return string(buf);
 }
 
-// 运行单局并捕获完整输出；异常只捕获不吞掉语义（返回错误信息）
-bool runGameCaptured(uint64_t gameSeed, int modeIdx, bool scriptPolicy,
-                     string& transcript, string& error) {
+// 用指定输入源运行单局并捕获完整输出；异常只捕获不吞掉语义（返回错误信息）
+// input == NULL：全 AI 对弈；input != NULL：由该输入源驱动玩家1（human 路径）
+bool runGameWithInput(uint64_t gameSeed, int modeIdx, ConsoleInput* input,
+                      string& transcript, string& error) {
     GameMode* m = ModeRegistry::get(modeIdx);
-    std::unique_ptr<ScriptedInput> scripted;
     std::unique_ptr<ScopedConsoleInput> inputGuard;
-    if (scriptPolicy) {
-        scripted.reset(new ScriptedInput(gameSeed));
-        inputGuard.reset(new ScopedConsoleInput(scripted.get()));
-    }
+    if (input != NULL) inputGuard.reset(new ScopedConsoleInput(input));
     ScopedCoutCapture cap;
     bool ok = true;
     try {
         Game game(gameSeed);
         game.modePreset = true;
         game.setMode(m);
-        if (scriptPolicy) {
+        if (input != NULL) {
             game.forceAllAI = false;
-            game.p1->isAI = false; // human console path driven by ScriptedInput
+            game.p1->isAI = false; // human console path driven by injected input
             game.p2->isAI = true;
         } else {
             game.forceAllAI = true;
@@ -133,6 +173,96 @@ bool runGameCaptured(uint64_t gameSeed, int modeIdx, bool scriptPolicy,
     return ok;
 }
 
+// 运行单局并捕获完整输出；scriptPolicy=true 时使用 ScriptedInput（随机玩家输入），
+// recordedOut 非空时输出本次运行录制的动作序列（失败时用于复现与自动缩小）。
+bool runGameCaptured(uint64_t gameSeed, int modeIdx, bool scriptPolicy,
+                     string& transcript, string& error,
+                     std::vector<InputAction>* recordedOut = NULL) {
+    std::unique_ptr<ScriptedInput> scripted;
+    if (scriptPolicy) scripted.reset(new ScriptedInput(gameSeed));
+    bool ok = runGameWithInput(gameSeed, modeIdx, scripted.get(), transcript, error);
+    if (recordedOut != NULL && scripted) *recordedOut = scripted->recorded();
+    return ok;
+}
+
+// 用录制/缩小后的动作序列重放单局
+bool replayActions(uint64_t gameSeed, int modeIdx, const std::vector<InputAction>& actions,
+                   string& transcript, string& error) {
+    ReplayInput in(actions);
+    return runGameWithInput(gameSeed, modeIdx, &in, transcript, error);
+}
+
+// 把动作序列序列化成可读文本（失败制品 input.txt / input_min.txt）
+std::string formatActions(const std::vector<InputAction>& actions) {
+    std::ostringstream os;
+    for (size_t i = 0; i < actions.size(); ++i) {
+        const InputAction& a = actions[i];
+        if (a.kind == 0) os << "choice " << a.choice << "\n";
+        else os << "token " << std::quoted(a.token) << "\n";
+    }
+    return os.str();
+}
+
+// 经典 delta-debug（ddmin）：在保持 fails(candidate) 为真的前提下，把动作序列缩到 1-minimal
+std::vector<InputAction> shrinkActions(const std::vector<InputAction>& input,
+                                       const std::function<bool(const std::vector<InputAction>&)>& fails) {
+    std::vector<InputAction> cur = input;
+    if (!fails(cur)) return cur; // 原序列都不满足失败谓词：不缩
+    int n = 2;
+    while ((int)cur.size() > 0) {
+        int chunk = ((int)cur.size() + n - 1) / n;
+        if (chunk < 1) chunk = 1;
+        bool reduced = false;
+        for (int start = 0; start < (int)cur.size(); start += chunk) {
+            int end = start + chunk;
+            if (end > (int)cur.size()) end = (int)cur.size();
+            std::vector<InputAction> cand;
+            cand.reserve(cur.size() - (size_t)(end - start));
+            for (int i = 0; i < start; ++i) cand.push_back(cur[i]);
+            for (int i = end; i < (int)cur.size(); ++i) cand.push_back(cur[i]);
+            if (cand.size() == cur.size()) continue;
+            if (fails(cand)) {
+                cur.swap(cand);
+                if (n > 2) --n;
+                reduced = true;
+                break;
+            }
+        }
+        if (!reduced) {
+            if (n >= (int)cur.size()) break;
+            n *= 2;
+            if (n > (int)cur.size()) n = (int)cur.size();
+        }
+    }
+    // 逐条删除补一轮，保证 1-minimal
+    bool changed = true;
+    while (changed && cur.size() > 1) {
+        changed = false;
+        for (size_t i = 0; i < cur.size(); ++i) {
+            std::vector<InputAction> cand = cur;
+            cand.erase(cand.begin() + (long)i);
+            if (fails(cand)) { cur.swap(cand); changed = true; break; }
+        }
+    }
+    return cur;
+}
+
+// 对脚本输入失败做自动缩小：只接受“同类失败”（InvariantViolation 仍为 InvariantViolation，其他异常仍为其他异常）
+bool shrinkFailureActions(uint64_t gameSeed, int modeIdx, const std::vector<InputAction>& recorded,
+                          const std::string& baseError, std::vector<InputAction>& outMin) {
+    bool baseInv = (baseError.find("InvariantViolation") == 0);
+    auto sameFailure = [&](const std::vector<InputAction>& acts) -> bool {
+        string t2, e2;
+        bool ok2 = replayActions(gameSeed, modeIdx, acts, t2, e2);
+        if (ok2) return false;
+        bool inv2 = (e2.find("InvariantViolation") == 0);
+        return inv2 == baseInv;
+    };
+    if (!sameFailure(recorded)) return false;
+    outMin = shrinkActions(recorded, sameFailure);
+    return true;
+}
+
 struct FailureArtifact {
     int modeIdx = 0;
     bool scriptPolicy = false;
@@ -140,6 +270,10 @@ struct FailureArtifact {
     uint64_t masterSeed = 0;
     long long gameIndex = -1;
     string error;
+    std::vector<InputAction> actions;    // 原始录制输入（script 策略）
+    std::vector<InputAction> minActions; // delta-debug 缩小后的最小复现输入
+    bool hasActions = false;
+    bool hasMinActions = false;
 };
 
 string writeFailureArtifact(const string& outDir, const FailureArtifact& info, const string& transcript) {
@@ -164,6 +298,8 @@ string writeFailureArtifact(const string& outDir, const FailureArtifact& info, c
         rep << "master_seed=" << info.masterSeed << "\n";
         rep << "game_index=" << info.gameIndex << "\n";
         rep << "error=" << info.error << "\n";
+        if (info.hasActions) rep << "recorded_actions=" << info.actions.size() << "\n";
+        if (info.hasMinActions) rep << "minimized_actions=" << info.minActions.size() << "\n";
         rep << "replay_command=./sgs_selftest --replay " << info.gameSeed
             << " --mode " << modeKey(info.modeIdx) << " --policy " << policy
             << " --out " << outDir << "\n";
@@ -171,6 +307,14 @@ string writeFailureArtifact(const string& outDir, const FailureArtifact& info, c
     {
         std::ofstream tr((artDir / "transcript.txt").string(), std::ios::binary);
         tr << transcript;
+    }
+    if (info.hasActions) {
+        std::ofstream f((artDir / "input.txt").string(), std::ios::binary);
+        f << formatActions(info.actions);
+    }
+    if (info.hasMinActions) {
+        std::ofstream f((artDir / "input_min.txt").string(), std::ios::binary);
+        f << formatActions(info.minActions);
     }
     return artDir.string();
 }
@@ -348,6 +492,8 @@ bool predQixi(General* g) { return g->isQixi(); }
 bool predGuose(General* g) { return g->hasGuose(); }
 bool predWusheng(General* g) { return g->convertTag() == "武圣"; }
 bool predLiuli(General* g) { return g->hasLiuli(); }
+bool predGanglie(General* g) { return g->isGanglie(); }
+bool predFankui(General* g) { return g->isFankui(); }
 
 bool containsPlayer(const std::vector<Player*>& v, Player* p) {
     for (size_t i = 0; i < v.size(); ++i) if (v[i] == p) return true;
@@ -915,6 +1061,178 @@ int runVerify() {
         string err;
         vr.check(g.validateInvariants(&err), "chain+Tengjia invariants: " + err);
     }
+    { // 伤害来源为自身（火攻自己 / 连环自伤）时【刚烈】【反馈】不发动，避免自我递归
+        Game g(0x511);
+        General* gl = findGeneral(predGanglie);
+        vr.check(gl != NULL, "ganglie general exists");
+        if (gl != NULL) {
+            g.p1->setGeneral(gl);
+            g.p1->isAI = true;
+            g.p2->isAI = true;
+            int hp1 = g.p1->hp;
+            size_t discardBefore = g.discardPile.size();
+            {
+                ScopedCoutCapture cap;
+                DamageSourceGuard dsg(&g, g.p1);
+                g.p1->takeDamage(1);
+                std::string out = cap.text();
+                vr.check(out.find("刚烈") == std::string::npos, "self-source damage does not trigger Ganglie");
+            }
+            vr.check(g.p1->hp == hp1 - 1, "self-source Ganglie guard: exactly 1 damage taken");
+            vr.check(g.discardPile.size() == discardBefore, "self-source Ganglie guard: no judge card flipped");
+            string err;
+            vr.check(g.validateInvariants(&err), "self-source Ganglie invariants: " + err);
+        }
+        Game g2(0x512);
+        General* fk = findGeneral(predFankui);
+        vr.check(fk != NULL, "fankui general exists");
+        if (fk != NULL) {
+            g2.p1->setGeneral(fk);
+            g2.p1->isAI = true;
+            g2.p2->isAI = true;
+            Card c = takeCardMatching(g2, [](const Card& x) { return x.type == CARD_TAO; });
+            vr.check(c.uid > 0, "fankui setup card found");
+            g2.p1->gainCard(c, true);
+            int hp1 = g2.p1->hp;
+            {
+                ScopedCoutCapture cap;
+                DamageSourceGuard dsg(&g2, g2.p1);
+                g2.p1->takeDamage(1);
+                std::string out = cap.text();
+                vr.check(out.find("反馈") == std::string::npos, "self-source damage does not trigger Fankui");
+            }
+            vr.check(g2.p1->hp == hp1 - 1, "self-source Fankui guard: exactly 1 damage taken");
+            vr.check(g2.p1->handCards.size() == 1, "self-source Fankui guard: own card not stolen");
+            string err;
+            vr.check(g2.validateInvariants(&err), "self-source Fankui invariants: " + err);
+        }
+    }
+    { // AI 装备区评估：制衡换掉较弱装备 / 奇袭用黑装备当拆 / 国色用方块装备当乐（无手牌时）
+        // (a) 孙权【制衡】：装备寒冰剑、手牌麒麟弓 → 弃置较弱武器并摸一张
+        Game g(0x513);
+        General* sq = findGeneral(predZhiheng);
+        vr.check(sq != NULL, "zhiheng general exists (ai equip test)");
+        if (sq != NULL) {
+            g.p1->setGeneral(sq);
+            g.p1->isAI = true;
+            g.p2->isAI = true;
+            Card weakW = takeCardMatching(g, [](const Card& c) { return c.type == CARD_HANBING_JIAN; });
+            Card strongW = takeCardMatching(g, [](const Card& c) { return c.type == CARD_QILIN; });
+            vr.check(weakW.uid > 0 && strongW.uid > 0, "zhiheng equip test cards found");
+            g.p1->weapon = weakW;
+            g.p1->gainCard(strongW, true);
+            int r = g.equipZoneIndex(g.p1, 0);
+            std::vector<int> picks = g.aiPickZhihengCards(g.p1, g.p2);
+            bool pickedOldWeapon = false, pickedNewWeaponInHand = false;
+            for (size_t i = 0; i < picks.size(); ++i) {
+                if (picks[i] == r) pickedOldWeapon = true;
+                if (picks[i] == 0 && g.p1->handCards[0].type == CARD_QILIN) pickedNewWeaponInHand = true;
+            }
+            vr.check(pickedOldWeapon, "zhiheng AI: discards weaker equipped weapon when hand has better one");
+            vr.check(!pickedNewWeaponInHand, "zhiheng AI: keeps the better weapon in hand");
+            int handBefore = (int)g.p1->handCards.size();
+            {
+                ScopedCoutCapture cap;
+                g.useZhihengSkill(g.p1);
+            }
+            vr.check(!g.p1->weapon.has_value(), "zhiheng AI: weak weapon discarded");
+            vr.check(discardHas(g, weakW), "zhiheng AI: weak weapon in discard");
+            (void)handBefore;
+            vr.check(g.p1->handCards.size() == 2 && g.p1->handCards[0].type == CARD_QILIN,
+                     "zhiheng AI: keeps stronger weapon and draws one card");
+            string err;
+            vr.check(g.validateInvariants(&err), "zhiheng AI equip invariants: " + err);
+        }
+        // (b) 甘宁【奇袭】：只有黑色装备也能拆牌（青釭剑黑桃）
+        Game g2(0x514);
+        General* qx = findGeneral(predQixi);
+        vr.check(qx != NULL, "qixi general exists (ai equip test)");
+        if (qx != NULL) {
+            g2.p1->setGeneral(qx);
+            g2.p1->isAI = true;
+            g2.p2->isAI = true;
+            Card blackWeapon = takeCardMatching(g2, [](const Card& c) { return c.type == CARD_QINGGANG; });
+            Card victimCard = takeCardMatching(g2, [](const Card& c) { return c.type == CARD_TAO; });
+            vr.check(blackWeapon.uid > 0 && victimCard.uid > 0, "qixi equip test cards found");
+            g2.p1->weapon = blackWeapon;
+            g2.p2->gainCard(victimCard, true);
+            int r = g2.aiPickQixiCard(g2.p1, g2.p2, false);
+            vr.check(r == g2.equipZoneIndex(g2.p1, 0), "qixi AI: picks black equipment when no hand card is cheaper");
+            {
+                ScopedCoutCapture cap;
+                g2.useQixiAsGuohe(g2.p1, g2.p2, r);
+            }
+            vr.check(!g2.p1->weapon.has_value(), "qixi AI: black weapon consumed");
+            vr.check(g2.p2->handCards.empty(), "qixi AI: target card dismantled");
+            vr.check(discardHas(g2, blackWeapon) && discardHas(g2, victimCard),
+                     "qixi AI: weapon and dismantled card in discard");
+            string err;
+            vr.check(g2.validateInvariants(&err), "qixi AI equip invariants: " + err);
+        }
+        // (c) 大乔【国色】：没有手牌时用方块装备当乐不思蜀
+        Game g3(0x515);
+        General* gs = findGeneral(predGuose);
+        vr.check(gs != NULL, "guose general exists (ai equip test)");
+        if (gs != NULL) {
+            g3.p1->setGeneral(gs);
+            g3.p1->isAI = true;
+            g3.p2->isAI = true;
+            Card diamondWeapon = takeCardMatching(g3, [](const Card& c) { return c.type == CARD_FANGTIAN; });
+            Card victimCard = takeCardMatching(g3, [](const Card& c) { return c.type == CARD_TAO; });
+            vr.check(diamondWeapon.uid > 0 && victimCard.uid > 0, "guose equip test cards found");
+            g3.p1->weapon = diamondWeapon;
+            g3.p2->gainCard(victimCard, true);
+            int r = g3.aiPickGuoseCard(g3.p1, g3.p2, false);
+            vr.check(r == g3.equipZoneIndex(g3.p1, 0), "guose AI: falls back to diamond equipment when no hand card");
+            {
+                ScopedCoutCapture cap;
+                g3.useGuoseAsLebu(g3.p1, g3.p2, r);
+            }
+            vr.check(!g3.p1->weapon.has_value(), "guose AI: diamond weapon consumed");
+            vr.check(g3.p2->judgeArea.size() == 1 && g3.p2->judgeArea[0].type == CARD_LEBUSISHU
+                     && physicalTypeOf(g3.p2->judgeArea[0]) == CARD_FANGTIAN,
+                     "guose AI: virtual Indulgence in judge area keeps physical type");
+            string err;
+            vr.check(g3.validateInvariants(&err), "guose AI equip invariants: " + err);
+        }
+    }
+    { // 脚本输入录制/回放 + delta-debug 自动缩小
+        for (int m = 0; m < 3; ++m) {
+            uint64_t seed = deriveSeed(0x5EED1234ULL, (uint64_t)(m + 1));
+            std::vector<InputAction> acts;
+            string t1, e1, t2, e2;
+            bool ok1 = runGameCaptured(seed, m, true, t1, e1, &acts);
+            std::string tag = std::string(modeKey(m));
+            vr.check(ok1, "recorded scripted run ok (" + tag + "): " + e1);
+            vr.check(!acts.empty(), "recorded actions non-empty (" + tag + ") size=" + std::to_string(acts.size()));
+            bool ok2 = replayActions(seed, m, acts, t2, e2);
+            vr.check(ok2, "replay recorded actions ok (" + tag + "): " + e2);
+            vr.check(t2 == t1, "replay recorded actions reproduces transcript byte-for-byte (" + tag + ")");
+        }
+        // 合成谓词：序列须同时包含 token "z" 与 choice 5；ddmin 应恰好缩到 2 条
+        std::vector<InputAction> big;
+        for (int i = 0; i < 40; ++i) big.push_back(InputAction{0, (i % 3 == 0 ? 0 : 1), ""});
+        big[17] = InputAction{1, 0, "z"};
+        big[29] = InputAction{0, 5, ""};
+        auto fails = [](const std::vector<InputAction>& v) -> bool {
+            bool hasZ = false, has5 = false;
+            for (size_t i = 0; i < v.size(); ++i) {
+                if (v[i].kind == 1 && v[i].token == "z") hasZ = true;
+                if (v[i].kind == 0 && v[i].choice == 5) has5 = true;
+            }
+            return hasZ && has5;
+        };
+        vr.check(fails(big), "shrink predicate holds for original action list");
+        std::vector<InputAction> minimal = shrinkActions(big, fails);
+        vr.check(minimal.size() == 2 && fails(minimal),
+                 "shrinkActions: delta-debug reduces to 2 essential actions (size=" + std::to_string(minimal.size()) + ")");
+        bool keptZ = false, kept5 = false;
+        for (size_t i = 0; i < minimal.size(); ++i) {
+            if (minimal[i].kind == 1 && minimal[i].token == "z") keptZ = true;
+            if (minimal[i].kind == 0 && minimal[i].choice == 5) kept5 = true;
+        }
+        vr.check(keptZ && kept5, "shrinkActions: preserves exactly the triggering actions");
+    }
     // 3) 同种子同策略重放：输出与终局逐字节一致
     for (int m = 0; m < 3; ++m) {
         for (int pol = 0; pol < 2; ++pol) {
@@ -958,7 +1276,9 @@ int runFuzz(const string& modeArg, const string& policyArg, int games, uint64_t 
         for (int i = 0; i < games; ++i) {
             uint64_t gameSeed = deriveSeed(deriveSeed(masterSeed, (uint64_t)(m + 1)), (uint64_t)(i + 1));
             string transcript, error;
-            bool ok = runGameCaptured(gameSeed, m, scripted, transcript, error);
+            std::vector<InputAction> recorded;
+            bool ok = runGameCaptured(gameSeed, m, scripted, transcript, error,
+                                      scripted ? &recorded : NULL);
             ++total;
             if (!ok) {
                 FailureArtifact info;
@@ -968,9 +1288,20 @@ int runFuzz(const string& modeArg, const string& policyArg, int games, uint64_t 
                 info.masterSeed = masterSeed;
                 info.gameIndex = i;
                 info.error = error;
+                if (scripted && !recorded.empty()) {
+                    info.actions = recorded;
+                    info.hasActions = true;
+                    // 自动缩小：对录制输入做 delta-debug，只保留触发同类失败所需的最少动作
+                    std::vector<InputAction> minActs;
+                    if (shrinkFailureActions(gameSeed, m, recorded, error, minActs)) {
+                        info.minActions = minActs;
+                        info.hasMinActions = true;
+                    }
+                }
                 string art = writeFailureArtifact(outDir, info, transcript);
                 std::cerr << "SELFTEST FAILURE mode=" << modeKey(m) << " policy=" << policyArg
                           << " game=" << i << " seed=" << gameSeed << " error=" << error << "\n"
+                          << (info.hasMinActions ? ("minimized input actions: " + std::to_string(info.minActions.size()) + " (from " + std::to_string(info.actions.size()) + ")\n") : string())
                           << "artifact: " << art << "\n";
                 return 1;
             }
@@ -1029,7 +1360,9 @@ int main(int argc, char** argv) {
         if (policyArg == "script") scripted = true;
         else if (policyArg != "ai") { std::cerr << "invalid --policy: " << policyArg << "\n"; return 2; }
         string transcript, error;
-        bool ok = runGameCaptured(replaySeed, m, scripted, transcript, error);
+        std::vector<InputAction> recorded;
+        bool ok = runGameCaptured(replaySeed, m, scripted, transcript, error,
+                                  scripted ? &recorded : NULL);
         if (ok) {
             std::cout << "replay OK: mode=" << modeKey(m) << " policy=" << policyArg
                       << " seed=" << replaySeed << " transcriptBytes=" << transcript.size() << "\n";
@@ -1042,8 +1375,19 @@ int main(int argc, char** argv) {
         info.masterSeed = replaySeed;
         info.gameIndex = -1;
         info.error = error;
+        if (scripted && !recorded.empty()) {
+            info.actions = recorded;
+            info.hasActions = true;
+            std::vector<InputAction> minActs;
+            if (shrinkFailureActions(replaySeed, m, recorded, error, minActs)) {
+                info.minActions = minActs;
+                info.hasMinActions = true;
+            }
+        }
         string art = writeFailureArtifact(outDir, info, transcript);
-        std::cerr << "REPLAY FAILED: " << error << "\nartifact: " << art << "\n";
+        std::cerr << "REPLAY FAILED: " << error << "\n"
+                  << (info.hasMinActions ? ("minimized input actions: " + std::to_string(info.minActions.size()) + " (from " + std::to_string(info.actions.size()) + ")\n") : string())
+                  << "artifact: " << art << "\n";
         return 1;
     }
     if (doFuzz) {
