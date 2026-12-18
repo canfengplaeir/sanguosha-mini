@@ -38,6 +38,7 @@ cmake --build build-asan --parallel && ctest --test-dir build-asan --output-on-f
 | `tests/selftest.cpp` | 自检程序 `sgs_selftest`（verify / fuzz / replay） |
 | `.github/workflows/ci.yml` | 多平台 CI |
 | `README.md`、`build-guide.txt` | 使用说明、更新日志与构建说明 |
+| `HANDOFF.md` | AI/新人交接文档（现状、架构入口、已知问题与下一步路线） |
 | `VERSION`、`scripts/release_notes.py` | 当前版本号与 Release 说明提取脚本（CI 发布任务使用） |
 
 新增文件请放到对应职责目录，不要继续把新逻辑堆进单个大文件。规则层改动优先走既有统一入口：
@@ -142,7 +143,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
    - 用 `scripts/release_notes.py` 从 README 更新日志提取对应版本说明作为 Release 正文；
    - 打包并上传三平台构建产物到 GitHub Release（Windows x64 zip、Linux x86_64 tar.gz、macOS tar.gz）；
    - 若同名 Release 已存在，则覆盖更新产物与说明（`gh release upload --clobber`）。
-5. **本地自检**：`python3 scripts/release_notes.py 1.2.5` 应能输出对应版本说明（不写 `VERSION` 时重复推送 `main` 只会刷新同一版本产物，不会自动升版）。
+5. **本地自检**：`python3 scripts/release_notes.py 1.2.6` 应能输出对应版本说明（不写 `VERSION` 时重复推送 `main` 只会刷新同一版本产物，不会自动升版）。
 
 ## 5. 分支与 PR 流程
 

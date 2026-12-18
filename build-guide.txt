@@ -109,3 +109,5 @@
 
 - v1.2.5：补齐标准版最后一名武将周瑜（【英姿】摸牌阶段额外摸一张牌；【反间】令其他角色选花色并获得展示你的一张手牌，花色不吻合造成 1 点伤害；AI 目标选多数花色、周瑜 AI 给异色低价值牌）；新增 Player::fanjianUsed，SGS_SNAPSHOT 升至 2（保留反间状态与明牌展示记忆）；selftest --verify 扩展到 422 项。
 - v1.2.5 发布稳健性：release 以 Linux+Windows 成功为准（macOS 排队取消不阻塞），macOS 成功后由 attach-macos 补传其产物。
+
+- v1.2.6：新增 HANDOFF.md（AI 交接文档：现状、架构入口、命令、不变量、已知问题 P0/P1/P2、下一步路线、扩展配方）；仅文档变更，测试仍为 smoke 212 / selftest --verify 422。
