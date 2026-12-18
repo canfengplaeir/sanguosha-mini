@@ -1,0 +1,1057 @@
+// ==================== 自检系统 sgs_selftest ====================
+// 目标：确定性复现 / AI 自对弈与随机输入探索 / 不变量快速失败 / 失败材料自动落盘与自动缩小。
+// 用法：
+//   sgs_selftest --verify
+//   sgs_selftest --fuzz --games 100 --mode all --policy ai|script --seed 1 --out failures
+//   sgs_selftest --replay <gameSeed> --mode duel|barrage|team --policy ai|script --out failures
+#include "game.h"
+#include "console.h"
+#include "ai.h"
+#include "rng.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace std;
+
+namespace {
+
+// 随机玩家输入源：模拟真人通过控制台菜单输入（合法/取消/垃圾/EOF），用于覆盖 human 交互路径。
+class ScriptedInput : public ConsoleInput {
+public:
+    ScriptedInput(uint64_t seed, int budget = 6000)
+        : rng(deriveSeed(seed, 0x5C8197A5ULL)), tokensLeft(budget) {}
+
+    bool readChoice(int lo, int hi, int &out) override {
+        if (tokensLeft <= 0) return false; // simulate EOF
+        --tokensLeft;
+        if (lo > hi) { lo = 0; hi = 0; }
+        if (lo <= 0) {
+            if (hi <= 0) { out = 0; return true; }
+            if (rng.below(10) == 0) { out = 0; return true; } // cancel / decline
+            out = 1 + rng.below(hi);
+            if (rng.below(8) == 0) out = hi;                  // sometimes pick last option
+            return true;
+        }
+        out = lo + rng.below(hi - lo + 1);
+        return true;
+    }
+
+    bool readToken(string &out) override {
+        if (tokensLeft <= 0) return false;
+        --tokensLeft;
+        int r = rng.below(24);
+        if (r < 4) { out = "0"; return true; }                       // end play phase
+        if (r < 14) { out = to_string(1 + rng.below(12)); return true; } // hand number / out-of-range number
+        static const char keys[] = "hHzZsSrRjJgGqQlLkKcCxX";
+        out = string(1, keys[rng.below((int)sizeof(keys) - 1)]);       // hotkeys / uppercase / junk
+        return true;
+    }
+
+    int left() const { return tokensLeft; }
+
+private:
+    Rng rng;
+    int tokensLeft;
+};
+
+class ScopedConsoleInput {
+public:
+    explicit ScopedConsoleInput(ConsoleInput* in) : prev(consoleInput()) { setConsoleInput(in); }
+    ~ScopedConsoleInput() { setConsoleInput(prev); }
+private:
+    ConsoleInput* prev;
+};
+
+const char* modeKey(int idx) {
+    switch (idx) {
+    case 0: return "duel";
+    case 1: return "barrage";
+    case 2: return "team";
+    default: return "unknown";
+    }
+}
+
+int modeFromKey(const string& key) {
+    if (key == "duel" || key == "1") return 0;
+    if (key == "barrage" || key == "2") return 1;
+    if (key == "team" || key == "3") return 2;
+    return -1;
+}
+
+string hexU64(uint64_t v) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%016llx", (unsigned long long)v);
+    return string(buf);
+}
+
+// 运行单局并捕获完整输出；异常只捕获不吞掉语义（返回错误信息）
+bool runGameCaptured(uint64_t gameSeed, int modeIdx, bool scriptPolicy,
+                     string& transcript, string& error) {
+    GameMode* m = ModeRegistry::get(modeIdx);
+    std::unique_ptr<ScriptedInput> scripted;
+    std::unique_ptr<ScopedConsoleInput> inputGuard;
+    if (scriptPolicy) {
+        scripted.reset(new ScriptedInput(gameSeed));
+        inputGuard.reset(new ScopedConsoleInput(scripted.get()));
+    }
+    ScopedCoutCapture cap;
+    bool ok = true;
+    try {
+        Game game(gameSeed);
+        game.modePreset = true;
+        game.setMode(m);
+        if (scriptPolicy) {
+            game.forceAllAI = false;
+            game.p1->isAI = false; // human console path driven by ScriptedInput
+            game.p2->isAI = true;
+        } else {
+            game.forceAllAI = true;
+            game.p1->isAI = true;
+            game.p2->isAI = true;
+        }
+        game.run();
+    } catch (const InvariantViolation& e) {
+        ok = false;
+        error = string("InvariantViolation: ") + e.what();
+    } catch (const std::exception& e) {
+        ok = false;
+        error = string("std::exception: ") + e.what();
+    } catch (...) {
+        ok = false;
+        error = "unknown exception";
+    }
+    transcript = cap.text();
+    return ok;
+}
+
+struct FailureArtifact {
+    int modeIdx = 0;
+    bool scriptPolicy = false;
+    uint64_t gameSeed = 0;
+    uint64_t masterSeed = 0;
+    long long gameIndex = -1;
+    string error;
+};
+
+string writeFailureArtifact(const string& outDir, const FailureArtifact& info, const string& transcript) {
+    namespace fs = std::filesystem;
+    fs::path dir(outDir);
+    fs::create_directories(dir);
+    string policy = info.scriptPolicy ? "script" : "ai";
+    string base = string(modeKey(info.modeIdx)) + "-" + policy + "-" + hexU64(info.gameSeed);
+    fs::path artDir = dir / base;
+    int suffix = 0;
+    while (fs::exists(artDir)) {
+        ++suffix;
+        artDir = dir / (base + "-" + to_string(suffix));
+    }
+    fs::create_directories(artDir);
+    {
+        std::ofstream rep((artDir / "report.txt").string(), std::ios::binary);
+        rep << "mode=" << modeKey(info.modeIdx) << "\n";
+        rep << "policy=" << policy << "\n";
+        rep << "game_seed_decimal=" << info.gameSeed << "\n";
+        rep << "game_seed_hex=" << hexU64(info.gameSeed) << "\n";
+        rep << "master_seed=" << info.masterSeed << "\n";
+        rep << "game_index=" << info.gameIndex << "\n";
+        rep << "error=" << info.error << "\n";
+        rep << "replay_command=./sgs_selftest --replay " << info.gameSeed
+            << " --mode " << modeKey(info.modeIdx) << " --policy " << policy
+            << " --out " << outDir << "\n";
+    }
+    {
+        std::ofstream tr((artDir / "transcript.txt").string(), std::ios::binary);
+        tr << transcript;
+    }
+    return artDir.string();
+}
+
+struct VerifyResult {
+    int checks = 0;
+    int failures = 0;
+    void check(bool cond, const string& name) {
+        ++checks;
+        if (!cond) {
+            ++failures;
+            std::cout << "  [FAIL] " << name << "\n";
+        }
+    }
+};
+
+bool expectInvariantFail(const Game& g, const string& needle, VerifyResult& vr, const string& name) {
+    string err;
+    bool ok = g.validateInvariants(&err);
+    vr.check(!ok, name + " (validator should reject)");
+    if (!ok) {
+        bool matched = err.find(needle) != string::npos;
+        vr.check(matched, name + " (error should mention '" + needle + "', got: " + err + ")");
+        return matched;
+    }
+    return false;
+}
+
+Card takeFromDraw(Game& g) {
+    Card c = g.drawPile.back();
+    g.drawPile.pop_back();
+    return c;
+}
+
+// 快照变形测试专用：在回合边界中断当前主循环（不继承 std::exception，仅作控制流）
+struct StopRun {};
+
+struct SnapshotProbe {
+    bool ok = true;
+    bool stopped = false;
+    std::string error;
+    std::string transcript;
+    std::string snapshot;
+};
+
+// 以 AI 对弈跑到第 stopAfterTurns 个“完整回合边界”，保存快照并中断；stopAfterTurns<0 表示不中断
+SnapshotProbe runAndSnapshotAtTurn(uint64_t seed, int modeIdx, int stopAfterTurns) {
+    SnapshotProbe r;
+    ScopedCoutCapture cap;
+    try {
+        Game game(seed);
+        game.modePreset = true;
+        game.setMode(ModeRegistry::get(modeIdx));
+        game.forceAllAI = true;
+        game.p1->isAI = true;
+        game.p2->isAI = true;
+        int boundaries = 0;
+        if (stopAfterTurns > 0) {
+            game.turnBoundaryHook = [&](Game& g) {
+                ++boundaries;
+                if (boundaries == stopAfterTurns) {
+                    r.snapshot = g.saveSnapshot();
+                    throw StopRun();
+                }
+            };
+        }
+        game.run();
+    } catch (const StopRun&) {
+        r.stopped = true;
+    } catch (const InvariantViolation& e) {
+        r.ok = false;
+        r.error = std::string("InvariantViolation: ") + e.what();
+    } catch (const std::exception& e) {
+        r.ok = false;
+        r.error = std::string("std::exception: ") + e.what();
+    } catch (...) {
+        r.ok = false;
+        r.error = "unknown exception";
+    }
+    r.transcript = cap.text();
+    return r;
+}
+
+struct SnapshotResume {
+    bool ok = true;
+    std::string error;
+    std::string transcript;
+    bool roundTrip = false;
+    bool invariantsOk = false;
+};
+
+// 把快照恢复到全新的 Game（刻意用 Game(0)：验证 loadSnapshot 不依赖原对象的初始状态/模式/座位数）
+SnapshotResume resumeFromSnapshot(const std::string& snap) {
+    SnapshotResume r;
+    ScopedCoutCapture cap;
+    try {
+        Game g(0);
+        std::string err;
+        if (!g.loadSnapshot(snap, &err)) {
+            r.ok = false;
+            r.error = "loadSnapshot failed: " + err;
+            r.transcript = cap.text();
+            return r;
+        }
+        r.roundTrip = (g.saveSnapshot() == snap);
+        std::string ierr;
+        r.invariantsOk = g.validateInvariants(&ierr);
+        g.turnBoundaryHook = nullptr;
+        g.runLoop();
+    } catch (const InvariantViolation& e) {
+        r.ok = false;
+        r.error = std::string("InvariantViolation: ") + e.what();
+    } catch (const std::exception& e) {
+        r.ok = false;
+        r.error = std::string("std::exception: ") + e.what();
+    }
+    r.transcript = cap.text();
+    return r;
+}
+
+// 把快照中第二张牌的 uid 改成第一张牌的 uid（构造违反不变量“uid 唯一”的损坏快照）
+std::string corruptSnapshotDuplicateUid(const std::string& snap) {
+    std::vector<std::string> lines;
+    std::string cur;
+    for (size_t i = 0; i < snap.size(); ++i) {
+        if (snap[i] == '\n') { lines.push_back(cur); cur.clear(); }
+        else cur += snap[i];
+    }
+    if (!cur.empty()) lines.push_back(cur);
+    int firstUid = -1;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::istringstream is(lines[i]);
+        std::string kw;
+        if (!(is >> kw) || kw != "card") continue;
+        int type, suit, point, attr, phys, uid, red;
+        if (!(is >> type >> suit >> point >> attr >> phys >> uid >> red)) continue;
+        if (firstUid < 0) { firstUid = uid; continue; }
+        std::ostringstream os;
+        os << "card " << type << ' ' << suit << ' ' << point << ' ' << attr << ' '
+           << phys << ' ' << firstUid << ' ' << red;
+        lines[i] = os.str();
+        break;
+    }
+    std::string out;
+    for (size_t i = 0; i < lines.size(); ++i) { out += lines[i]; out += '\n'; }
+    return out;
+}
+
+template <typename Pred>
+Card takeCardMatching(Game& g, Pred pred) {
+    for (std::vector<Card>::iterator it = g.drawPile.begin(); it != g.drawPile.end(); ++it) {
+        if (pred(*it)) {
+            Card c = *it;
+            g.drawPile.erase(it);
+            return c;
+        }
+    }
+    return Card(); // uid == 0 -> not found
+}
+
+General* findGeneral(bool (*pred)(General*)) {
+    for (int i = 0; i < GeneralRegistry::count(); ++i) {
+        General* gen = GeneralRegistry::get(i);
+        if (gen != NULL && pred(gen)) return gen;
+    }
+    return NULL;
+}
+
+bool predJizhi(General* g) { return g->hasJizhi(); }
+bool predQingguo(General* g) { return g->isQingguo(); }
+bool predZhiheng(General* g) { return g->isZhiheng(); }
+bool predJijiu(General* g) { return g->isJijiu(); }
+bool predGuicai(General* g) { return g->isGuicai(); }
+bool predQixi(General* g) { return g->isQixi(); }
+bool predGuose(General* g) { return g->hasGuose(); }
+bool predWusheng(General* g) { return g->convertTag() == "武圣"; }
+bool predLiuli(General* g) { return g->hasLiuli(); }
+
+bool containsPlayer(const std::vector<Player*>& v, Player* p) {
+    for (size_t i = 0; i < v.size(); ++i) if (v[i] == p) return true;
+    return false;
+}
+
+bool discardHas(const Game& g, const Card& card) {
+    for (size_t i = 0; i < g.discardPile.size(); ++i)
+        if (samePhysicalCard(g.discardPile[i], card)) return true;
+    return false;
+}
+
+int runVerify() {
+    VerifyResult vr;
+    // 1) RNG 确定性与范围
+    {
+        Rng a(0x123456789ULL), b(0x123456789ULL);
+        bool same = true;
+        for (int i = 0; i < 256; ++i) if (a.nextU64() != b.nextU64()) same = false;
+        vr.check(same, "Rng same seed same sequence");
+        Rng c(0x123456789ULL), d(0x123456788ULL);
+        vr.check(c.nextU64() != d.nextU64(), "Rng different seed differs");
+        Rng e(42);
+        bool inRange = true;
+        for (int i = 0; i < 2000; ++i) {
+            int n = 1 + (i % 97);
+            int v = e.below(n);
+            if (v < 0 || v >= n) inRange = false;
+        }
+        vr.check(inRange, "Rng::below in range");
+        vr.check(deriveSeed(7, 1) == deriveSeed(7, 1), "deriveSeed deterministic");
+        vr.check(deriveSeed(7, 1) != deriveSeed(7, 2), "deriveSeed stream independent");
+    }
+    // 2) 不变量能够抓出故障注入
+    {
+        Game g(101);
+        string err;
+        vr.check(g.validateInvariants(&err), "fresh Game passes invariants (" + err + ")");
+    }
+    { // 丢失一张牌（牌数守恒）
+        Game g(102);
+        g.drawPile.pop_back();
+        expectInvariantFail(g, "card count mismatch", vr, "fault: missing card");
+    }
+    { // 重复 uid
+        Game g(103);
+        Card c = takeFromDraw(g);
+        g.p1->gainCard(c, true);
+        g.p1->gainCard(c, true);
+        expectInvariantFail(g, "duplicate card uid", vr, "fault: duplicate uid");
+    }
+    { // 账本偏差
+        Game g(104);
+        g.p1->totalUsed += 1;
+        expectInvariantFail(g, "ledger", vr, "fault: ledger counter drift");
+    }
+    { // 账本分项不一致
+        Game g(105);
+        g.p1->leftByType[CARD_SHA] += 1;
+        expectInvariantFail(g, "ledger", vr, "fault: leftByType drift");
+    }
+    { // 体力越界
+        Game g(106);
+        g.p1->hp = g.p1->maxHp + 1;
+        expectInvariantFail(g, "hp out of range", vr, "fault: hp out of range");
+    }
+    { // 过期/幽灵明牌记忆
+        Game g(107);
+        Card c = g.drawPile.back(); // not in p2's hand
+        g.p1->knownOppHand.push_back(c);
+        g.p1->knownOppOwner.push_back(g.p2);
+        expectInvariantFail(g, "stale known memory", vr, "fault: stale known memory");
+    }
+    { // 重复明牌记忆
+        Game g(108);
+        Card c = takeFromDraw(g);
+        g.p2->gainCard(c, true);
+        g.p1->knownOppHand.push_back(c);
+        g.p1->knownOppOwner.push_back(g.p2);
+        g.p1->knownOppHand.push_back(c);
+        g.p1->knownOppOwner.push_back(g.p2);
+        expectInvariantFail(g, "duplicate known memory", vr, "fault: duplicate known memory");
+    }
+    // 2b) 官方规则回归场景
+    { // 【火攻】可以火攻自己（有 >=2 手牌时），对自身造成 1 点火焰伤害
+        Game g(0x501);
+        General* none = GeneralRegistry::get(0);
+        g.p1->setGeneral(none);
+        g.p1->isAI = true;
+        Card hg = takeCardMatching(g, [](const Card& c) { return c.type == CARD_HUOGONG; });
+        Card other = takeCardMatching(g, [](const Card& c) { return c.type == CARD_TAO; });
+        vr.check(hg.uid > 0 && other.uid > 0, "huogong setup cards found");
+        g.p1->gainCard(hg, true);
+        g.p1->gainCard(other, true);
+        std::vector<Player*> tg = g.legalTargets(g.p1, CARD_HUOGONG);
+        vr.check(containsPlayer(tg, g.p1), "huogong: self is legal target with >=2 hand cards");
+        vr.check(!containsPlayer(tg, g.p2), "huogong: empty-hand opponent is not legal target");
+        int hpBefore = g.p1->hp;
+        {
+            ScopedCoutCapture cap;
+            g.useHuogong(g.p1, g.p1);
+        }
+        vr.check(g.p1->hp == hpBefore - 1, "huogong self: deals 1 fire damage to self");
+        vr.check(g.p1->handCards.empty(), "huogong self: revealed card discarded + Fire Attack consumed");
+        vr.check(discardHas(g, hg) && discardHas(g, other), "huogong self: both cards in discard pile");
+        string err;
+        vr.check(g.validateInvariants(&err), "huogong self invariants: " + err);
+        std::vector<Player*> tg2 = g.legalTargets(g.p1, CARD_HUOGONG);
+        vr.check(!containsPlayer(tg2, g.p1), "huogong: cannot self-target with 0 hand cards");
+    }
+    { // 【集智】使用【无懈可击】同样触发摸牌（官方 FAQ）
+        Game g(0x502);
+        General* jz = findGeneral(predJizhi);
+        vr.check(jz != NULL, "jizhi general exists");
+        if (jz != NULL) {
+            g.p1->setGeneral(jz);
+            g.p1->isAI = true;
+            g.p2->isAI = true;
+            g.p2->hp = 1;
+            g.currentTurnPlayer = g.p2;
+            Card wx = takeCardMatching(g, [](const Card& c) { return c.type == CARD_WUXIE; });
+            vr.check(wx.uid > 0, "jizhi wuxie card found");
+            g.p1->gainCard(wx, true);
+            int drawnBefore = g.p1->totalDrawn;
+            {
+                ScopedCoutCapture cap;
+                g.resolveWuxie(g.p1, CARD_NANMANRUQIN); // 敌方使用的南蛮指向黄月英自己，她才会出无懈
+            }
+            vr.check(g.p1->handCards.size() == 1, "jizhi on Wuxie: spent 1 and drew 1 (hand stays 1)");
+            vr.check(g.p1->totalDrawn == drawnBefore + 1, "jizhi on Wuxie: drew 1 card");
+            vr.check(discardHas(g, wx), "jizhi on Wuxie: Wuxie entered discard");
+            string err;
+            vr.check(g.validateInvariants(&err), "jizhi Wuxie invariants: " + err);
+        }
+    }
+    { // 【洛神】走真正“判定”流程：黑后红停止；司马懿【鬼才】可改判
+        Game g(0x503);
+        General* zj = findGeneral(predQingguo);
+        vr.check(zj != NULL, "luoshen general exists");
+        if (zj != NULL) {
+            g.p1->setGeneral(zj);
+            g.p1->isAI = true;
+            g.p2->isAI = true;
+            Card black = takeCardMatching(g, [](const Card& c) { return !c.red; });
+            Card red = takeCardMatching(g, [](const Card& c) { return c.red && c.type != CARD_WUXIE; });
+            vr.check(black.uid > 0 && red.uid > 0, "luoshen setup cards found");
+            g.drawPile.push_back(red);   // 第二张：红 -> 停止
+            g.drawPile.push_back(black); // 第一张（牌堆顶）：黑 -> 获得并继续
+            {
+                ScopedCoutCapture cap;
+                g.p1->general->onTurnStart(g.p1, g.p2);
+            }
+            vr.check(g.p1->handCards.size() == 1 && samePhysicalCard(g.p1->handCards[0], black),
+                     "luoshen: black judgment card obtained, red stops");
+            vr.check(discardHas(g, red), "luoshen: red judgment card stays in discard");
+            string err;
+            vr.check(g.validateInvariants(&err), "luoshen invariants: " + err);
+        }
+        Game g2(0x504);
+        General* zj2 = findGeneral(predQingguo);
+        General* guicai = findGeneral(predGuicai);
+        vr.check(zj2 != NULL && guicai != NULL, "guicai + luoshen generals exist");
+        if (zj2 != NULL && guicai != NULL) {
+            g2.p1->setGeneral(zj2);
+            g2.p2->setGeneral(guicai);
+            g2.p1->isAI = true;
+            g2.p2->isAI = true;
+            g2.currentTurnPlayer = g2.p1;
+            Card black = takeCardMatching(g2, [](const Card& c) { return !c.red; });
+            Card redSha = takeCardMatching(g2, [](const Card& c) { return c.red && c.type == CARD_SHA; });
+            vr.check(black.uid > 0 && redSha.uid > 0, "guicai setup cards found");
+            g2.p2->gainCard(redSha, true);
+            g2.drawPile.push_back(black); // 牌堆顶黑，会被司马懿用红杀改判
+            {
+                ScopedCoutCapture cap;
+                g2.p1->general->onTurnStart(g2.p1, g2.p2);
+            }
+            vr.check(g2.p1->handCards.empty(), "luoshen + guicai: enemy changes to red, no card gained");
+            vr.check(discardHas(g2, black) && discardHas(g2, redSha), "guicai: old judge + new judge in discard");
+            string err;
+            vr.check(g2.validateInvariants(&err), "luoshen + guicai invariants: " + err);
+        }
+    }
+    { // 【制衡】可以弃置装备区里的牌（含白银狮子回血）
+        Game g(0x505);
+        General* sq = findGeneral(predZhiheng);
+        vr.check(sq != NULL, "zhiheng general exists");
+        if (sq != NULL) {
+            g.p1->setGeneral(sq);
+            g.p1->isAI = true;
+            g.p1->hp = 2;
+            Card baiyin = takeCardMatching(g, [](const Card& c) { return c.type == CARD_BAIYIN_SHI; });
+            vr.check(baiyin.uid > 0, "baiyin card found");
+            g.p1->armor = baiyin;
+            {
+                ScopedCoutCapture cap;
+                g.useZhihengSkill(g.p1);
+            }
+            vr.check(g.p1->hp == 3, "zhiheng Baiyin: discarding armor heals 1");
+            vr.check(!g.p1->armor.has_value(), "zhiheng: armor removed");
+            vr.check(g.p1->handCards.size() == 1, "zhiheng: drew 1 card for discarded Baiyin");
+            vr.check(discardHas(g, baiyin), "zhiheng: Baiyin in discard");
+            string err;
+            vr.check(g.validateInvariants(&err), "zhiheng invariants: " + err);
+        }
+    }
+    { // 【急救】可用装备区里的红色牌当【桃】
+        Game g(0x506);
+        General* ht = findGeneral(predJijiu);
+        vr.check(ht != NULL, "jijiu general exists");
+        if (ht != NULL) {
+            g.p1->setGeneral(ht);
+            g.p1->isAI = true;
+            g.p1->hp = 0;
+            g.currentTurnPlayer = g.p2; // 回合外
+            Card redEquip = takeCardMatching(g, [](const Card& c) {
+                return isEquipCard(c.type) && c.red;
+            });
+            vr.check(redEquip.uid > 0, "red equipment card found");
+            g.p1->weapon = redEquip;
+            {
+                ScopedCoutCapture cap;
+                g.resolveDyingState(g.p1);
+            }
+            vr.check(!g.p1->isDead && g.p1->hp == 1, "jijiu red equipment: saved from dying");
+            vr.check(!g.p1->weapon.has_value(), "jijiu: red equipment consumed");
+            vr.check(discardHas(g, redEquip), "jijiu: card in discard");
+            string err;
+            vr.check(g.validateInvariants(&err), "jijiu invariants: " + err);
+        }
+    }
+    { // 【国色】可用装备区里的方块牌当【乐不思蜀】；离开判定区后还原实体牌
+        Game g(0x507);
+        General* gs = findGeneral(predGuose);
+        vr.check(gs != NULL, "guose general exists");
+        if (gs != NULL) {
+            g.p1->setGeneral(gs);
+            g.p1->isAI = true;
+            Card diamondEquip = takeCardMatching(g, [](const Card& c) {
+                return isEquipCard(c.type) && c.suit == SUIT_DIAMOND;
+            });
+            vr.check(diamondEquip.uid > 0, "guose: diamond equipment found");
+            g.p1->weapon = diamondEquip;
+            int r = g.equipZoneIndex(g.p1, 0);
+            {
+                ScopedCoutCapture cap;
+                g.useGuoseAsLebu(g.p1, g.p2, r);
+            }
+            vr.check(!g.p1->weapon.has_value(), "guose: equipment card consumed as Indulgence");
+            vr.check(g.p2->judgeArea.size() == 1, "guose: Indulgence placed in judge area");
+            if (g.p2->judgeArea.size() == 1) {
+                vr.check(g.p2->judgeArea[0].type == CARD_LEBUSISHU, "guose equip: behaves as Indulgence");
+                vr.check(physicalTypeOf(g.p2->judgeArea[0]) == diamondEquip.type,
+                         "guose equip: physical type preserved");
+            }
+            string err;
+            vr.check(g.validateInvariants(&err), "guose equip invariants: " + err);
+            {
+                ScopedCoutCapture cap;
+                g.judgePhase(g.p2, g.p1);
+            }
+            vr.check(g.p2->judgeArea.empty(), "guose equip: judge area cleared");
+            vr.check(discardHas(g, diamondEquip), "guose equip: restored physical equipment card in discard");
+            vr.check(g.validateInvariants(&err), "guose equip after judge invariants: " + err);
+        }
+    }
+    { // 【奇袭】可用装备区里的黑色牌当【过河拆桥】
+        Game g(0x508);
+        General* qx = findGeneral(predQixi);
+        vr.check(qx != NULL, "qixi general exists");
+        if (qx != NULL) {
+            g.p1->setGeneral(qx);
+            g.p1->isAI = true;
+            Card blackEquip = takeCardMatching(g, [](const Card& c) {
+                return isEquipCard(c.type) && !c.red;
+            });
+            Card victimCard = takeCardMatching(g, [](const Card& c) { return c.type == CARD_TAO; });
+            vr.check(blackEquip.uid > 0 && victimCard.uid > 0, "qixi setup cards found");
+            g.p1->weapon = blackEquip;
+            g.p2->gainCard(victimCard, true);
+            int r = g.equipZoneIndex(g.p1, 0);
+            {
+                ScopedCoutCapture cap;
+                g.useQixiAsGuohe(g.p1, g.p2, r);
+            }
+            vr.check(!g.p1->weapon.has_value(), "qixi: black equipment consumed");
+            vr.check(g.p2->handCards.empty(), "qixi: target's card dismantled");
+            vr.check(discardHas(g, blackEquip) && discardHas(g, victimCard),
+                     "qixi: both equipment and dismantled card in discard");
+            string err;
+            vr.check(g.validateInvariants(&err), "qixi equip invariants: " + err);
+        }
+    }
+    // 2c) 快照恢复等价（变形测试）：回合边界快照 → 恢复到全新 Game → 续跑，输出必须与不中断整局逐字节一致
+    for (int m = 0; m < 3; ++m) {
+        uint64_t seed = deriveSeed(0x5A17C0DEULL, (uint64_t)(m + 1));
+        std::string full, ferr;
+        bool fok = runGameCaptured(seed, m, false, full, ferr);
+        vr.check(fok, std::string("snapshot baseline ok (") + modeKey(m) + "): " + ferr);
+        int tested = 0;
+        for (int stopAt = 1; stopAt <= 3; ++stopAt) {
+            SnapshotProbe cut = runAndSnapshotAtTurn(seed, m, stopAt);
+            vr.check(cut.ok, std::string("snapshot cut ok (") + modeKey(m) + ",turn=" + std::to_string(stopAt) + "): " + cut.error);
+            if (!cut.ok) continue;
+            if (!cut.stopped) { // 对局在该边界前已结束：前缀应与整局一致
+                vr.check(cut.transcript == full, std::string("snapshot short game prefix equals full (") + modeKey(m) + ")");
+                continue;
+            }
+            SnapshotResume res = resumeFromSnapshot(cut.snapshot);
+            std::string tag = std::string(modeKey(m)) + ",turn=" + std::to_string(stopAt);
+            vr.check(res.ok, "snapshot resume ok (" + tag + "): " + res.error);
+            vr.check(res.roundTrip, "snapshot round-trip stable (" + tag + ")");
+            vr.check(res.invariantsOk, "snapshot restored state passes invariants (" + tag + ")");
+            vr.check(cut.transcript + res.transcript == full,
+                     "snapshot resume equals uninterrupted game (" + tag + ")");
+            vr.check(full.find("本 局 结 算") != std::string::npos,
+                     "snapshot resumed game reached settlement (" + tag + ")");
+            ++tested;
+        }
+        vr.check(tested >= 1, std::string("snapshot boundary reached (") + modeKey(m) + ")");
+    }
+    // 2d) 损坏快照必须被 loadSnapshot 拒绝（parse-don't-validate + 不变量校验）
+    {
+        Game g(0);
+        std::string err;
+        vr.check(!g.loadSnapshot("not a snapshot", &err), "snapshot rejects garbage");
+        vr.check(!g.loadSnapshot("SGS_SNAPSHOT 99\n", &err), "snapshot rejects future version");
+        Game gv(0);
+        std::string valid = gv.saveSnapshot();
+        std::string truncated = valid.substr(0, valid.size() / 2);
+        vr.check(!gv.loadSnapshot(truncated, &err), "snapshot rejects truncated text");
+        std::string dup = corruptSnapshotDuplicateUid(valid);
+        Game gd(0);
+        std::string derr;
+        vr.check(!gd.loadSnapshot(dup, &derr), "snapshot rejects duplicate card uid");
+        vr.check(derr.find("duplicate card uid") != std::string::npos,
+                 "duplicate uid error reported: " + derr);
+    }
+    { // 【武圣】可用装备区里的红色牌当【杀】（使用/打出/借刀）；用掉武器本身时不计武器范围与效果
+        Game g(0x509);
+        g.initDeck(true); // 本场景需要 7 张坐骑牌（赤兔为红色装备牌）
+        General* wusheng = findGeneral(predWusheng);
+        vr.check(wusheng != NULL, "wusheng general exists");
+        if (wusheng != NULL) {
+            g.p1->setGeneral(wusheng);
+            g.p1->isAI = true;
+            g.p2->isAI = true;
+            // (a) 赤兔（红色进攻马）当【杀】：武器保留，对 p2 造成伤害
+            Card redMount = takeCardMatching(g, [](const Card& c) { return c.type == CARD_CHITU; });
+            Card weapon = takeCardMatching(g, [](const Card& c) { return c.type == CARD_QILIN; });
+            vr.check(redMount.uid > 0 && weapon.uid > 0, "wusheng equip setup cards found");
+            g.p1->weapon = weapon;
+            g.p1->offMount = redMount;
+            std::vector<int> conv = g.collectConvertSha(g.p1);
+            int mountR = -1;
+            for (size_t i = 0; i < conv.size(); ++i) {
+                Card tmp;
+                if (g.ownCardAt(g.p1, conv[i], tmp) && samePhysicalCard(tmp, redMount)) mountR = conv[i];
+            }
+            vr.check(mountR >= (int)g.p1->handCards.size(), "wusheng: red mount listed as convertible Sha");
+            int hp2 = g.p2->hp;
+            {
+                ScopedCoutCapture cap;
+                g.useShaWithCard(g.p1, g.p2, mountR, "武圣");
+            }
+            vr.check(g.p2->hp == hp2 - 1, "wusheng equip: red mount as Sha deals damage");
+            vr.check(!g.p1->offMount.has_value(), "wusheng equip: mount consumed");
+            vr.check(g.p1->weapon.has_value(), "wusheng equip: weapon retained when using mount");
+            vr.check(discardHas(g, redMount), "wusheng equip: mount in discard");
+            string err;
+            vr.check(g.validateInvariants(&err), "wusheng equip invariants: " + err);
+        }
+        Game g2(0x50A);
+        General* wusheng2 = findGeneral(predWusheng);
+        if (wusheng2 != NULL) {
+            g2.p1->setGeneral(wusheng2);
+            g2.p1->isAI = true;
+            g2.p2->isAI = true;
+            // (b) 用【朱雀羽扇】本身当【杀】：离场后不再能把此杀转成火杀，被【藤甲】挡下
+            Card zhuque = takeCardMatching(g2, [](const Card& c) { return c.type == CARD_ZHUQUE; });
+            Card tengjia = takeCardMatching(g2, [](const Card& c) { return c.type == CARD_TENGJIA; });
+            vr.check(zhuque.uid > 0 && tengjia.uid > 0, "zhuque/tengjia setup found");
+            g2.p1->weapon = zhuque;
+            g2.p2->armor = tengjia;
+            int hp2 = g2.p2->hp;
+            int r = g2.equipZoneIndex(g2.p1, 0);
+            {
+                ScopedCoutCapture cap;
+                g2.useShaWithCard(g2.p1, g2.p2, r, "武圣");
+            }
+            vr.check(g2.p2->hp == hp2, "wusheng: using Zhuque itself as Sha cannot convert to fire; Tengjia blocks");
+            vr.check(!g2.p1->weapon.has_value(), "wusheng: Zhuque consumed as Sha");
+            vr.check(discardHas(g2, zhuque), "wusheng: Zhuque in discard");
+            string err;
+            vr.check(g2.validateInvariants(&err), "wusheng Zhuque invariants: " + err);
+        }
+        // (c) 响应【杀】打出（如南蛮入侵/决斗）与【借刀杀人】：只有装备区红牌时也能出杀
+        Game g3(0x50B);
+        General* wusheng3 = findGeneral(predWusheng);
+        if (wusheng3 != NULL) {
+            g3.p1->setGeneral(wusheng3);
+            g3.p1->isAI = true;
+            g3.p2->isAI = true;
+            Card redWeapon = takeCardMatching(g3, [](const Card& c) { return c.type == CARD_FANGTIAN; });
+            vr.check(redWeapon.uid > 0, "fangtian found for respond test");
+            g3.p1->weapon = redWeapon;
+            {
+                ScopedCoutCapture cap;
+                g3.p1->respondOnce(CARD_SHA);
+            }
+            vr.check(!g3.p1->weapon.has_value(), "wusheng response: equipment card used as Sha");
+            vr.check(discardHas(g3, redWeapon), "wusheng response: card entered discard");
+            string err;
+            vr.check(g3.validateInvariants(&err), "wusheng respond invariants: " + err);
+        }
+        Game g4(0x50C);
+        g4.initDeck(true); // 需要红色坐骑（赤兔）
+        General* wusheng4 = findGeneral(predWusheng);
+        if (wusheng4 != NULL) {
+            g4.p1->setGeneral(wusheng4);
+            g4.p1->isAI = true;
+            g4.p2->isAI = true;
+            Card redMount = takeCardMatching(g4, [](const Card& c) { return c.type == CARD_CHITU; });
+            vr.check(redMount.uid > 0, "chitu found for jiedao test");
+            g4.p1->offMount = redMount;
+            vr.check(g4.hasShaForJiedao(g4.p1, g4.p2), "jiedao: Wusheng equipment counts as available Sha");
+            int hp2 = g4.p2->hp;
+            {
+                ScopedCoutCapture cap;
+                g4.useShaByJiedao(g4.p1, g4.p2);
+            }
+            vr.check(g4.p2->hp == hp2 - 1, "jiedao: Wusheng equipment Sha resolves");
+            vr.check(!g4.p1->offMount.has_value(), "jiedao: red mount consumed");
+            string err;
+            vr.check(g4.validateInvariants(&err), "jiedao wusheng invariants: " + err);
+        }
+    }
+    { // 【流离】弃置武器时按“弃置后”的攻击范围计算可转移目标（官方 FAQ）
+        Game g(0x50D);
+        g.setMode(ModeRegistry::get(2));
+        {
+            ScopedCoutCapture cap;
+            g.setupTeamSeats();
+        }
+        General* daqiao = findGeneral(predLiuli);
+        vr.check(daqiao != NULL, "liuli general exists");
+        if (daqiao != NULL) {
+            g.p1->isAI = true;
+            g.p2->setGeneral(daqiao); // seat 2 (team 1)
+            g.p2->isAI = true;
+            Card longWeapon = takeCardMatching(g, [](const Card& c) { return c.type == CARD_QINGLONG_DAO; });
+            vr.check(longWeapon.uid > 0, "range-3 weapon found");
+            g.p2->weapon = longWeapon; // 攻击范围 3
+            Player* p3 = g.seatAt(2);  // seat 3, team 1 ally, distance 1
+            Player* p4 = g.seatAt(3);  // seat 4, team 0 enemy, distance 2
+            vr.check(p3 != NULL && p4 != NULL, "team seats present");
+            int hp2 = g.p2->hp, hp4 = p4->hp;
+            {
+                ScopedCoutCapture cap;
+                g.shaStrike(g.p1, g.p2, 1, false, ELEM_NONE, NULL);
+            }
+            vr.check(g.p2->hp == hp2 - 1,
+                     "liuli weapon-only: cannot transfer to out-of-range enemy after discarding weapon");
+            vr.check(p4->hp == hp4 && g.p2->weapon.has_value(), "liuli weapon-only: weapon kept, enemy untouched");
+            string err;
+            vr.check(g.validateInvariants(&err), "liuli weapon-only invariants: " + err);
+        }
+        Game g2(0x50E);
+        g2.setMode(ModeRegistry::get(2));
+        {
+            ScopedCoutCapture cap;
+            g2.setupTeamSeats();
+        }
+        General* daqiao2 = findGeneral(predLiuli);
+        if (daqiao2 != NULL) {
+            g2.p1->isAI = true;
+            g2.p2->setGeneral(daqiao2);
+            g2.p2->isAI = true;
+            Card longWeapon = takeCardMatching(g2, [](const Card& c) { return c.type == CARD_QINGLONG_DAO; });
+            Card cheapCard = takeCardMatching(g2, [](const Card& c) { return c.type == CARD_GUOHECHAIQIAO; });
+            vr.check(longWeapon.uid > 0 && cheapCard.uid > 0, "liuli test cards found");
+            g2.p2->weapon = longWeapon;
+            g2.p2->gainCard(cheapCard, true);
+            Player* p4 = g2.seatAt(3);
+            int hp2 = g2.p2->hp, hp4 = p4->hp;
+            {
+                ScopedCoutCapture cap;
+                g2.shaStrike(g2.p1, g2.p2, 1, false, ELEM_NONE, NULL);
+            }
+            vr.check(g2.p2->hp == hp2, "liuli with hand card: Da Qiao unharmed");
+            vr.check(p4->hp == hp4 - 1, "liuli with hand card: Sha transferred to enemy within range 3");
+            vr.check(g2.p2->weapon.has_value(), "liuli with hand card: weapon kept");
+            vr.check(g2.p2->handCards.empty(), "liuli with hand card: hand card discarded as cost");
+            vr.check(discardHas(g2, cheapCard), "liuli: discarded hand card in discard");
+            string err;
+            vr.check(g2.validateInvariants(&err), "liuli hand-discard invariants: " + err);
+        }
+    }
+    { // 快照保留：国色虚拟延时锦囊（虚拟牌名/实体牌型）、明牌记忆（牌主指针）、横置、装备/体力
+        Game g(0x50F);
+        General* gs = findGeneral(predGuose);
+        vr.check(gs != NULL, "guose general exists for snapshot test");
+        if (gs != NULL) {
+            g.p1->setGeneral(gs);
+            Card diamondEquip = takeCardMatching(g, [](const Card& c) {
+                return isEquipCard(c.type) && c.suit == SUIT_DIAMOND;
+            });
+            Card tao = takeCardMatching(g, [](const Card& c) { return c.type == CARD_TAO; });
+            vr.check(diamondEquip.uid > 0 && tao.uid > 0, "snapshot setup cards found");
+            g.p1->weapon = diamondEquip;
+            g.p1->chained = true;
+            g.p2->chained = true;
+            g.p2->gainCard(tao, true);
+            g.noteKnownCard(g.p1, g.p2, tao);
+            {
+                ScopedCoutCapture cap;
+                g.useGuoseAsLebu(g.p1, g.p2, g.equipZoneIndex(g.p1, 0));
+            }
+            vr.check(g.p2->judgeArea.size() == 1, "snapshot setup: virtual Indulgence in judge area");
+            if (g.p2->judgeArea.size() == 1) {
+                vr.check(g.p2->judgeArea[0].type == CARD_LEBUSISHU && g.p2->judgeArea[0].name == "乐不思蜀",
+                         "virtual Indulgence keeps virtual name");
+                vr.check(physicalTypeOf(g.p2->judgeArea[0]) == diamondEquip.type,
+                         "virtual Indulgence keeps physical type");
+            }
+            std::string snap = g.saveSnapshot();
+            Game g2(0);
+            std::string err;
+            vr.check(g2.loadSnapshot(snap, &err), "snapshot complex state loads: " + err);
+            vr.check(g2.saveSnapshot() == snap, "snapshot complex state round-trip stable");
+            vr.check(g2.p1->chained && g2.p2->chained, "snapshot restores chained flags");
+            vr.check(g2.p1->general == gs, "snapshot restores general pointer");
+            vr.check(g2.p2->judgeArea.size() == 1 && g2.p2->judgeArea[0].type == CARD_LEBUSISHU
+                     && physicalTypeOf(g2.p2->judgeArea[0]) == diamondEquip.type,
+                     "snapshot restores virtual Indulgence");
+            vr.check(g2.p2->handCards.size() == 1 && samePhysicalCard(g2.p2->handCards[0], tao),
+                     "snapshot restores hand card");
+            vr.check(g2.p1->knownOppHand.size() == 1 && g2.p1->knownOppOwner.size() == 1
+                     && g2.p1->knownOppOwner[0] == g2.p2 && samePhysicalCard(g2.p1->knownOppHand[0], tao),
+                     "snapshot restores known-card memory with owner pointer");
+            string verr;
+            vr.check(g2.validateInvariants(&verr), "snapshot complex state invariants: " + verr);
+        }
+    }
+    { // 【铁索连环】+【藤甲】：火焰伤害 +1 后按“实际受到伤害值”传导给其他横置角色，随后双方重置
+        Game g(0x510);
+        g.initDeck(true);
+        g.p1->isAI = true;
+        g.p2->isAI = true;
+        Card tengjia = takeCardMatching(g, [](const Card& c) { return c.type == CARD_TENGJIA; });
+        vr.check(tengjia.uid > 0, "tengjia card found");
+        g.p2->armor = tengjia;
+        g.p1->chained = true;
+        g.p2->chained = true;
+        g.p1->hp = 5; g.p1->maxHp = 5;
+        g.p2->hp = 5; g.p2->maxHp = 5;
+        {
+            ScopedCoutCapture cap;
+            g.shaStrike(g.p1, g.p2, 1, false, ELEM_FIRE, NULL);
+        }
+        vr.check(g.p2->hp == 3, "chain+Tengjia: fire Sha deals 1+1=2 to target");
+        vr.check(g.p1->hp == 3, "chain: target's 2 fire damage propagates to chained source");
+        vr.check(!g.p1->chained && !g.p2->chained, "chain: both chained players reset after propagation");
+        vr.check(!g.chainLock, "chain: propagation lock restored");
+        string err;
+        vr.check(g.validateInvariants(&err), "chain+Tengjia invariants: " + err);
+    }
+    // 3) 同种子同策略重放：输出与终局逐字节一致
+    for (int m = 0; m < 3; ++m) {
+        for (int pol = 0; pol < 2; ++pol) {
+            bool scripted = (pol == 1);
+            uint64_t seed = deriveSeed(0x5E1F7E57ULL, (uint64_t)(m * 2 + pol + 1));
+            string t1, e1, t2, e2;
+            bool ok1 = runGameCaptured(seed, m, scripted, t1, e1);
+            bool ok2 = runGameCaptured(seed, m, scripted, t2, e2);
+            string tag = string(modeKey(m)) + "/" + (scripted ? "script" : "ai");
+            vr.check(ok1, "replay run1 ok (" + tag + "): " + e1);
+            vr.check(ok2, "replay run2 ok (" + tag + "): " + e2);
+            if (ok1 && ok2) {
+                vr.check(t1 == t2, "replay deterministic transcript (" + tag + ") size=" + to_string(t1.size()));
+                vr.check(t1.find("本 局 结 算") != string::npos, "replay reached settlement (" + tag + ")");
+            }
+        }
+    }
+    std::cout << "verify: " << (vr.failures == 0 ? "ALL PASSED" : "FAILED")
+              << " (" << vr.checks << " checks, " << vr.failures << " failures)\n";
+    return vr.failures == 0 ? 0 : 1;
+}
+
+int runFuzz(const string& modeArg, const string& policyArg, int games, uint64_t masterSeed,
+            const string& outDir) {
+    vector<int> modes;
+    if (modeArg == "all") { modes = {0, 1, 2}; }
+    else {
+        int m = modeFromKey(modeArg);
+        if (m < 0) { std::cerr << "invalid --mode: " << modeArg << "\n"; return 2; }
+        modes.push_back(m);
+    }
+    bool scripted = false;
+    if (policyArg == "script") scripted = true;
+    else if (policyArg != "ai") { std::cerr << "invalid --policy: " << policyArg << "\n"; return 2; }
+    if (games <= 0) { std::cerr << "--games must be > 0\n"; return 2; }
+
+    auto t0 = std::chrono::steady_clock::now();
+    long long total = 0;
+    for (size_t mi = 0; mi < modes.size(); ++mi) {
+        int m = modes[mi];
+        for (int i = 0; i < games; ++i) {
+            uint64_t gameSeed = deriveSeed(deriveSeed(masterSeed, (uint64_t)(m + 1)), (uint64_t)(i + 1));
+            string transcript, error;
+            bool ok = runGameCaptured(gameSeed, m, scripted, transcript, error);
+            ++total;
+            if (!ok) {
+                FailureArtifact info;
+                info.modeIdx = m;
+                info.scriptPolicy = scripted;
+                info.gameSeed = gameSeed;
+                info.masterSeed = masterSeed;
+                info.gameIndex = i;
+                info.error = error;
+                string art = writeFailureArtifact(outDir, info, transcript);
+                std::cerr << "SELFTEST FAILURE mode=" << modeKey(m) << " policy=" << policyArg
+                          << " game=" << i << " seed=" << gameSeed << " error=" << error << "\n"
+                          << "artifact: " << art << "\n";
+                return 1;
+            }
+        }
+    }
+    auto t1 = std::chrono::steady_clock::now();
+    long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+    std::cout << "selftest OK: " << total << " games (mode=" << modeArg << ", policy=" << policyArg
+              << ", masterSeed=" << masterSeed << ", " << ms << " ms)\n";
+    return 0;
+}
+
+void printUsage() {
+    std::cout << "sgs_selftest - deterministic fuzz / replay / invariant oracle\n"
+              << "Usage://n"
+              << "  sgs_selftest --verify\n"
+              << "  sgs_selftest --fuzz [--games N] [--mode all|duel|barrage|team] [--policy ai|script] [--seed S] [--out DIR]\n"
+              << "  sgs_selftest --replay <gameSeedDecimal> [--mode duel|barrage|team] [--policy ai|script] [--out DIR]\n";
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc <= 1) { printUsage(); return 0; }
+    bool doVerify = false;
+    bool doFuzz = false;
+    bool doReplay = false;
+    int games = 20;
+    string modeArg = "all";
+    string policyArg = "ai";
+    uint64_t seed = 1;
+    string outDir = "failures";
+    uint64_t replaySeed = 0;
+
+    for (int i = 1; i < argc; ++i) {
+        string a = argv[i];
+        if (a == "--verify") doVerify = true;
+        else if (a == "--fuzz") doFuzz = true;
+        else if (a == "--replay") {
+            doReplay = true;
+            if (i + 1 >= argc) { std::cerr << "--replay requires <gameSeed>\n"; return 2; }
+            replaySeed = std::strtoull(argv[++i], NULL, 10);
+        } else if (a == "--games" && i + 1 < argc) games = std::atoi(argv[++i]);
+        else if (a == "--mode" && i + 1 < argc) modeArg = argv[++i];
+        else if (a == "--policy" && i + 1 < argc) policyArg = argv[++i];
+        else if (a == "--seed" && i + 1 < argc) seed = std::strtoull(argv[++i], NULL, 10);
+        else if (a == "--out" && i + 1 < argc) outDir = argv[++i];
+        else if (a == "--help" || a == "-h") { printUsage(); return 0; }
+        else { std::cerr << "unknown/invalid argument: " << a << "\n"; printUsage(); return 2; }
+    }
+    if (doVerify) return runVerify();
+    if (doReplay) {
+        int m = modeFromKey(modeArg == "all" ? "duel" : modeArg);
+        if (m < 0) { std::cerr << "invalid --mode: " << modeArg << "\n"; return 2; }
+        bool scripted = false;
+        if (policyArg == "script") scripted = true;
+        else if (policyArg != "ai") { std::cerr << "invalid --policy: " << policyArg << "\n"; return 2; }
+        string transcript, error;
+        bool ok = runGameCaptured(replaySeed, m, scripted, transcript, error);
+        if (ok) {
+            std::cout << "replay OK: mode=" << modeKey(m) << " policy=" << policyArg
+                      << " seed=" << replaySeed << " transcriptBytes=" << transcript.size() << "\n";
+            return 0;
+        }
+        FailureArtifact info;
+        info.modeIdx = m;
+        info.scriptPolicy = scripted;
+        info.gameSeed = replaySeed;
+        info.masterSeed = replaySeed;
+        info.gameIndex = -1;
+        info.error = error;
+        string art = writeFailureArtifact(outDir, info, transcript);
+        std::cerr << "REPLAY FAILED: " << error << "\nartifact: " << art << "\n";
+        return 1;
+    }
+    if (doFuzz) {
+        if (modeArg != "all" && modeArg != "duel" && modeArg != "barrage" && modeArg != "team") {
+            std::cerr << "invalid --mode: " << modeArg << "\n"; return 2;
+        }
+        return runFuzz(modeArg, policyArg, games, seed, outDir);
+    }
+    printUsage();
+    return 0;
+}

@@ -1,0 +1,16 @@
+build/
+sgs
+sgs.exe
+smoke_test
+smoke_test.exe
+*.o
+*.d
+*.layout
+*.exe
+sgs_selftest
+sgs_selftest.exe
+failures/
+build-cmake/
+CMakeUserPresets.json
+.workbuddy/
+*.log
