@@ -107,6 +107,8 @@ Game();
 explicit Game(std::uint64_t seed);
 int randomInt(int n) { return rng.below(n); }
 Player* otherPlayer(Player* p);
+bool isIdentityMode() const;    // 当前是否为身份局模式（5 / 8 人）
+bool isMultiPlayerMode() const; // 2v2 团队战或身份局（>2 人；含 1v1 以外的多人结算）
 void addSeat(Player* p);
 int seatCount() const;
 int aliveSeatCount() const;
@@ -156,7 +158,9 @@ bool tryPlayHandCard(Player* current, Player* opponent, int rawIdx);
 bool resolveWuxie(Player* target, CardType currentCardType);
 // —— 队伍 / 座位 / 目标选择（2v2）——
 void setupTeamSeats();
+void setupIdentitySeats(); // 身份局：建立 N 个座位 + 军争 160 张牌堆（含坐骑）
 bool sameTeam(Player* a, Player* b) const;
+std::string campTag(Player* viewer, Player* q) const; // 菜单阵营标签（身份局隐藏身份时不显示）
 std::vector<Player*> alivePlayers() const;
 std::vector<Player*> alivePlayersInOrder(Player* start) const;
 std::vector<Player*> enemiesOf(Player* p) const;
@@ -255,6 +259,8 @@ void shaStrike(Player* current, Player* opponent, int shaColor, bool jiuBonus, i
 void useZhangba(Player* current, Player* opponent);
 std::vector<int> collectConvertSha(Player* p);
 void useShaWithCard(Player* current, Player* opponent, int idx, const std::string& skillTag);
+// 【方天画戟】：使用最后一张手牌【杀】时额外选择至多 2 名合法目标（玩家交互 / AI 自动）
+std::vector<Player*> pickExtraShaTargets(Player* current, Player* primary);
 void useConvertSha(Player* current, Player* opponent);
 void useSha(Player* current, Player* opponent);
 bool consumeHandCard(Player* user, CardType t, Player* target, Card& outCard, bool announceTarget = true);

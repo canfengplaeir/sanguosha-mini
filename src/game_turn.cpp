@@ -164,9 +164,9 @@ cout << dyingPlayer->name << " 成功自救！" << endl;
 return;
 }
 cout << ">> 阶段二：开始求桃救援..." << endl;
-// 1v1：只有对手；2v2：按行动顺序（从当前回合角色开始）依次询问所有其他存活角色
+// 1v1：只有对手；2v2 / 身份局：按行动顺序（从当前回合角色开始）依次询问所有其他存活角色
 vector<Player*> helpers;
-if (!teamMode) {
+if (!isMultiPlayerMode()) {
 Player* o = otherPlayer(dyingPlayer);
 if (o != NULL) helpers.push_back(o);
 } else {
@@ -331,6 +331,11 @@ cout << "  [" << current->generalName() << "] 技能接管了出牌阶段。" <<
 } else if (current->isAI) aiPlayPhase(current, opponent);
 else playPhase(current, opponent);
 } else cout << current->name << " 的出牌阶段被跳过！" << endl;
+// 身份局：出牌阶段中主公阵亡（胜负已分）→ 立即终止后续流程
+if (isIdentityMode() && mode != NULL && mode->isGameOver(this)) {
+cout << "<< 【身份局】胜负已分，回合结束。" << endl;
+return;
+}
 // [修复3] 出牌阶段中一方死亡，终止回合后续流程
 if (current->isDead || firstAliveEnemy(current) == NULL) {
 cout << "<< " << current->name << " 的回合提前终止。" << endl;

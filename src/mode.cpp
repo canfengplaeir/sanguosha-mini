@@ -32,3 +32,28 @@ if (p2Out) return g->p1;
 return NULL;
 }
 void GameMode::onGameEnd(Game* g, Player* winner) { (void)g; (void)winner; }
+
+// ==================== 身份局（5 / 8 人）胜负 ====================
+bool ModeIdentity::isGameOver(Game* g) {
+if (g == NULL) return false;
+return g->identityWinner() != IDW_NONE;
+}
+
+Player* ModeIdentity::pickWinner(Game* g) {
+if (g == NULL) return NULL;
+int iw = g->identityWinner();
+if (iw == IDW_NONE) return NULL;
+Player* fallback = NULL;
+for (size_t i = 0; i < g->seatOrder.size(); ++i) {
+Player* p = g->seatOrder[i];
+if (p == NULL || p->isDead) continue;
+bool win = false;
+if (iw == IDW_LORD_SIDE) win = (p->identity == ID_LORD || p->identity == ID_LOYALIST);
+else if (iw == IDW_REBELS) win = (p->identity == ID_REBEL);
+else if (iw == IDW_RENEGADE) win = (p->identity == ID_RENEGADE);
+if (!win) continue;
+if (p->identity == ID_LORD) return p; // 主公方胜优先返回主公作为代表
+if (fallback == NULL) fallback = p;
+}
+return fallback;
+}

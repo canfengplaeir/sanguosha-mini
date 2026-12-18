@@ -131,7 +131,7 @@ cout << "  【流离】请选择要转移给的目标:" << endl;
 for (size_t i = 0; i < tCands.size(); ++i) {
 Player* q = tCands[i];
 cout << "   " << (i + 1) << ". " << q->seat << "号位 " << q->name
-<< "（" << (sameTeam(opponent, q) ? "我方" : "敌方") << "） 体力 " << q->hp << "/" << q->maxHp
+<< campTag(opponent, q) << " 体力 " << q->hp << "/" << q->maxHp
 << "  手牌 " << q->handCards.size() << " 张" << endl;
 }
 cout << "   0. 取消发动" << endl << "  输入: ";
@@ -531,13 +531,30 @@ shaAttr = ELEM_FIRE;
 cout << "  " << current->name << " 发动【朱雀羽扇】，普通【杀】改为火【杀】！" << endl;
 }
 }
+// 【方天画戟】：以最后一张手牌转化【杀】也可额外选择目标（用装备区武器本身转化则已无武器效果）
+vector<Player*> shaTargets;
+shaTargets.push_back(opponent);
+if (current->weaponType() == CARD_FANGTIAN && r < (int)current->handCards.size()
+&& (int)current->handCards.size() == 1) {
+vector<Player*> extras = pickExtraShaTargets(current, opponent);
+for (size_t i = 0; i < extras.size(); ++i) shaTargets.push_back(extras[i]);
+}
 takeOwnCardAt(current, r, true, false); // 离开手牌/装备区并进入弃牌堆（装备离场触发白银狮子/枭姬）
 current->shaUsedCount++;
 cout << current->name << " 发动【" << skillTag << "】，将" << cardLabel(shaCard)
 << " 当【杀】对 " << opponent->name << " 使用（" << (redSha ? "红色" : "黑色") << "）！" << endl;
+if (shaTargets.size() > 1) {
+cout << "  【方天画戟】目标: ";
+for (size_t i = 0; i < shaTargets.size(); ++i) { if (i > 0) cout << "、"; cout << shaTargets[i]->name; }
+cout << endl;
+}
 bool jiuBonus = current->isJiuActive;
 if (jiuBonus) current->isJiuActive = false;
-shaStrike(current, opponent, redSha ? 1 : 0, jiuBonus, shaAttr, &shaCard);
+for (size_t i = 0; i < shaTargets.size(); ++i) {
+Player* t = shaTargets[i];
+if (t == NULL || t->isDead) continue;
+shaStrike(current, t, redSha ? 1 : 0, jiuBonus, shaAttr, &shaCard);
+}
 }
 
 // 玩家发动技能把一张牌（手牌或装备区）当【杀】使用
@@ -548,6 +565,57 @@ int r = playerPickOwnCard(current, cands,
 "  【" + current->general->convertTag() + "】请选择要当【杀】使用的牌（手牌或装备区）:", true);
 if (r == -1) { cout << "  取消。" << endl; return; }
 useShaWithCard(current, opponent, r, current->general->convertTag());
+}
+
+// 【方天画戟】：当使用的【杀】是你最后一张手牌时，可额外选择至多 2 名目标
+// （AI 只追加敌方目标；玩家从合法目标列表中自行选择，0 表示不再选择）
+vector<Player*> Game::pickExtraShaTargets(Player* current, Player* primary) {
+vector<Player*> extras;
+if (current == NULL || current->weaponType() != CARD_FANGTIAN) return extras;
+vector<Player*> cands = legalTargets(current, CARD_SHA);
+vector<Player*> valid;
+for (size_t i = 0; i < cands.size(); ++i) {
+Player* q = cands[i];
+if (q == NULL || q == primary || q == current) continue;
+bool dup = false;
+for (size_t j = 0; j < valid.size(); ++j) if (valid[j] == q) dup = true;
+if (!dup) valid.push_back(q);
+}
+if (valid.empty()) return extras;
+if (current->isAI) {
+for (int pick = 0; pick < 2 && !valid.empty(); ++pick) {
+int best = -1, bestScore = 1000000;
+for (size_t i = 0; i < valid.size(); ++i) {
+Player* q = valid[i];
+if (sameTeam(current, q)) continue; // AI 不主动把额外杀目标指向队友
+int sc = q->hp * 10 + (q->hp <= 1 ? -5 : 0) + (q->armorType() == CARD_TENGJIA ? 15 : 0);
+if (sc < bestScore) { bestScore = sc; best = (int)i; }
+}
+if (best < 0) break;
+extras.push_back(valid[best]);
+valid.erase(valid.begin() + best);
+}
+if (!extras.empty()) {
+cout << "  AI 决策(方天画戟)：" << current->name << " 使用的【杀】是最后手牌，额外指定目标: ";
+for (size_t i = 0; i < extras.size(); ++i) { if (i > 0) cout << "、"; cout << extras[i]->name; }
+cout << "。" << endl;
+}
+return extras;
+}
+cout << "  【方天画戟】这张【杀】是你最后的手牌，可额外选择至多 2 名目标:" << endl;
+while (extras.size() < 2 && !valid.empty()) {
+for (size_t i = 0; i < valid.size(); ++i) {
+Player* q = valid[i];
+cout << "   " << (i + 1) << ". " << q->seat << "号位 " << q->name << campTag(current, q)
+<< " 体力 " << q->hp << "/" << q->maxHp << "  手牌 " << q->handCards.size() << " 张" << endl;
+}
+cout << "   0. 不再选择" << endl << "  输入: ";
+int ch = 0; bool eof = false;
+if (!menuReadChoice(0, (int)valid.size(), ch, eof) || ch == 0) break;
+extras.push_back(valid[ch - 1]);
+valid.erase(valid.begin() + (ch - 1));
+}
+return extras;
 }
 
 // ==================== 具体卡牌使用逻辑 ====================
@@ -598,15 +666,31 @@ shaAttr = ELEM_FIRE;
 cout << "  " << current->name << " 发动【朱雀羽扇】，普通【杀】改为火【杀】！" << endl;
 }
 }
+// 【方天画戟】：此【杀】是最后一张手牌 → 额外选择至多 2 名目标（在移出手牌前判定）
+vector<Player*> shaTargets;
+shaTargets.push_back(opponent);
+if (current->weaponType() == CARD_FANGTIAN && (int)current->handCards.size() == 1) {
+vector<Player*> extras = pickExtraShaTargets(current, opponent);
+for (size_t i = 0; i < extras.size(); ++i) shaTargets.push_back(extras[i]);
+}
 { Card usedShaCard = current->takeHandCardAt(idx, true); noteCardUsed(current, usedShaCard, opponent); } // 先移出手牌再触发【集智】等，避免摸牌打乱下标
 current->shaUsedCount++;
 cout << current->name << " 对 " << opponent->name << " 使用了" << cardLabel(shaCard)
 << "（" << (redSha ? "红色" : "黑色") << "）！" << endl;
+if (shaTargets.size() > 1) {
+cout << "  【方天画戟】目标: ";
+for (size_t i = 0; i < shaTargets.size(); ++i) { if (i > 0) cout << "、"; cout << shaTargets[i]->name; }
+cout << endl;
+}
 // 【杀】是基本牌，不参与【无懈可击】结算
 // 【酒】只强化本回合打出的下一张【杀】，出杀时即消耗，被闪避也不会留给后续杀
 bool jiuBonus = current->isJiuActive;
 if (jiuBonus) current->isJiuActive = false;
-shaStrike(current, opponent, redSha ? 1 : 0, jiuBonus, shaAttr, &shaCard);
+for (size_t i = 0; i < shaTargets.size(); ++i) {
+Player* t = shaTargets[i];
+if (t == NULL || t->isDead) continue;
+shaStrike(current, t, redSha ? 1 : 0, jiuBonus, shaAttr, &shaCard);
+}
 }
 
 // 【统一出牌入口】选牌（AI 用 findCard / 玩家自己选）→ 回调武将技能 → 移出并消耗手牌 → 输出“使用了”。
@@ -777,7 +861,7 @@ if (!consumeHandCard(current, CARD_NANMANRUQIN, NULL, c, false)) return;
 // 【修复】1v1 直选出牌时 opponent 为 NULL 会导致【南蛮入侵】无人可结算，统一补全
 if (opponent == NULL) opponent = otherPlayer(current);
 vector<Player*> targets;
-if (!teamMode) {
+if (!isMultiPlayerMode()) {
 if (opponent != NULL) targets.push_back(opponent);
 } else {
 vector<Player*> order = alivePlayersInOrder(currentTurnPlayer != NULL ? currentTurnPlayer : current);
@@ -806,7 +890,7 @@ if (!consumeHandCard(current, CARD_WANJIANQIFA, NULL, c, false)) return;
 // 【修复】1v1 直选出牌时 opponent 为 NULL 会导致【万箭齐发】无人可结算，统一补全
 if (opponent == NULL) opponent = otherPlayer(current);
 vector<Player*> targets;
-if (!teamMode) {
+if (!isMultiPlayerMode()) {
 if (opponent != NULL) targets.push_back(opponent);
 } else {
 vector<Player*> order = alivePlayersInOrder(currentTurnPlayer != NULL ? currentTurnPlayer : current);
@@ -835,7 +919,7 @@ Card c;
 if (!consumeHandCard(current, CARD_TAOYUAN, NULL, c, false)) return;
 // 【修复闪退】1v1 分支需要对手指针；调用方传 NULL 时用 otherPlayer 补全
 if (opponent == NULL) opponent = otherPlayer(current);
-if (!teamMode) {
+if (!isMultiPlayerMode()) {
 // 【规则修复】按目标逐个询问【无懈可击】（使用者与对手各自结算）
 if (!resolveWuxie(opponent, CARD_TAOYUAN)) {
 if (opponent->hp < opponent->maxHp) opponent->heal(1);
@@ -872,7 +956,7 @@ Card c;
 if (!consumeHandCard(current, CARD_WUGU, NULL, c, false)) return;
 // 【修复闪退】1v1 分支需要对手指针；调用方传 NULL 时用 otherPlayer 补全
 if (opponent == NULL) opponent = otherPlayer(current);
-if (!teamMode) {
+if (!isMultiPlayerMode()) {
 // 【五谷丰登】：从牌堆亮出 2 张牌，按行动顺序（使用者先）逐个选择并各得 1 张；
 // 【无懈可击】按目标逐个结算：被无懈的一方不拿牌，剩余牌进入弃牌堆。
 bool negSelf = resolveWuxie(current, CARD_WUGU);
@@ -1161,7 +1245,7 @@ cout << "对手没有装备武器，【借刀杀人】无效！" << endl; return
 }
 // 被逼出【杀】的对象：1v1 固定为借刀者本人；2v2 在被借刀者攻击范围内任选（AI 优先选敌方）
 Player* forced = current;
-if (teamMode) {
+if (isMultiPlayerMode()) {
 vector<Player*> cands;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
 Player* q = seatOrder[i];
@@ -1186,7 +1270,7 @@ cout << "  请选择让 " << opponent->name << " 对谁使用【杀】（其攻�
 for (size_t k = 0; k < cands.size(); ++k) {
 Player* q = cands[k];
 cout << "   " << (k + 1) << ". " << q->seat << "号位 " << q->name
-<< "（" << (sameTeam(current, q) ? "我方" : "敌方") << "） 体力 " << q->hp << "/" << q->maxHp
+<< campTag(current, q) << " 体力 " << q->hp << "/" << q->maxHp
 << "  手牌 " << q->handCards.size() << " 张" << endl;
 }
 cout << "   0. 取消" << endl << "  输入: ";
@@ -1316,7 +1400,7 @@ if (current == NULL || current->isDead) return;
 if (aiMode == 4) { useTiesuoRecast(current); return; }
 // 【修复闪退】1v1 分支需要对手指针；调用方传 NULL 时用 otherPlayer 补全
 if (opponent == NULL) opponent = otherPlayer(current);
-if (!teamMode) {
+if (!isMultiPlayerMode()) {
 int idx = -1;
 if (current->isAI) {
 idx = current->findCard(CARD_TIESUO);
@@ -1370,8 +1454,8 @@ vector<Player*> picks;
 if (aiMode != 4) {
 Player* t1 = aiPickTarget(current, CARD_TIESUO);
 if (t1 != NULL && !t1->chained) picks.push_back(t1);
-// 【2v2 AI 优化】还有第二张未横置的敌人时一并连上：被传导的敌人越多，属性伤害收益越大
-if (teamMode && aiMode == 1) {
+// 【多人 AI 优化】还有第二张未横置的敌人时一并连上：被传导的敌人越多，属性伤害收益越大
+if (isMultiPlayerMode() && aiMode == 1) {
 Player* t2 = NULL;
 int bestS = -100000;
 std::vector<Player*> foes = enemiesOf(current);
@@ -1413,7 +1497,7 @@ vector<Player*> all = alivePlayers();
 for (size_t k = 0; k < all.size(); ++k) {
 Player* q = all[k];
 cout << "   " << (k + 1) << ". " << q->seat << "号位 " << q->name
-<< "（" << (sameTeam(current, q) ? "我方" : "敌方") << "）"
+<< campTag(current, q)
 << (q->chained ? "【已横置】" : "") << endl;
 }
 cout << "   0. 重铸（摸一张牌）" << endl;

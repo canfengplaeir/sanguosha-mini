@@ -11,6 +11,7 @@ for (size_t k = 0; k < seatOrder.size(); ++k) {
 Player* pl = seatOrder[k];
 cout << "╟─ 【" << pl->name << "】（" << pl->generalName() << "）";
 if (teamMode) cout << " " << teamName(pl->team);
+else if (isIdentityMode()) cout << (pl->isLord ? " [主公]" : " [身份未知]");
 if (pl->isDead) cout << " 【已阵亡】";
 cout << "  体力 " << pl->hp << "/" << pl->maxHp << " " << hpBar(max(0, pl->hp), pl->maxHp)
 << "  手牌 " << pl->handCards.size() << " 张";
@@ -244,6 +245,8 @@ os << "║   开局手牌：";
 if (mode != NULL && mode->teamMode()) {
 os << "1号位 " << mode->initialHandForSeat(1) << " 张 · 2号位 " << mode->initialHandForSeat(2)
 << " 张 · 3号位 " << mode->initialHandForSeat(3) << " 张 · 4号位 " << mode->initialHandForSeat(4) << " 张";
+} else if (mode != NULL && mode->identityMode()) {
+os << "全部 " << mode->playerCount() << " 名角色各 " << mode->initialHandForSeat(1) << " 张";
 } else {
 os << "先手 " << (mode != NULL ? mode->initialHand(true) : 3) << " 张 · 后手 "
 << (mode != NULL ? mode->initialHand(false) : 4) << " 张";
@@ -263,6 +266,8 @@ cout << "║ ● 距离与攻击范围" << endl;
 cout << "║   距离按座位计算：相邻为 1，隔一人为 2；阵亡角色不计入距离。" << endl;
 if (mode != NULL && mode->teamMode())
 cout << "║   2v2：1、4 号位为蓝队，2、3 号位为红队；一队全部阵亡则另一队获胜。" << endl;
+else if (mode != NULL && mode->identityMode())
+cout << "║   身份局：主公身份公开，其余隐藏；主公+忠臣 / 反贼 / 内奸三方阵营，结算时揭示身份。" << endl;
 cout << "║   攻击范围：徒手/诸葛连弩/古锭刀 1 · 雌雄双股剑/寒冰剑/青釭剑 2 ·" << endl;
 cout << "║             贯石斧/青龙偃月刀/丈八蛇矛 3 · 方天画戟/朱雀羽扇 4 · 麒麟弓 5" << endl;
 cout << "║   限距离 1 的锦囊：【顺手牵羊】【兵粮寸断】；【过河拆桥】【火攻】【决斗】等不限。" << endl;
@@ -343,6 +348,10 @@ cout << "╚══════════════════════�
 void Game::playPhase(Player* current, Player* opponent) {
 (void)opponent;
 while (true) {
+if (isIdentityMode() && mode != NULL && mode->isGameOver(this)) {
+cout << "\n  【身份局】胜负已分，结束出牌阶段。" << endl;
+break;
+}
 showBothStatus();
 if (!current->handFresh || current->shownCount != (int)current->handCards.size()) {
 current->showHandCards(); // 手牌有变动（或本回合还没展示过）才重绘，避免同一屏重复

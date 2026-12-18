@@ -30,6 +30,7 @@ virtual int handLimitBonus() const { return 0; }
 virtual int shaLimit() const { return 1; }   // 每回合可使用的【杀】次数（【诸葛连弩】无视此限制）
 virtual int playerCount() const { return 2; } // 座位数：1v1=2，2v2=4
 virtual bool teamMode() const { return false; }   // 是否为队伍模式（2v2：1、4 号位一队，2、3 号位一队）
+virtual bool identityMode() const { return false; } // 是否为身份局（5/8 人，主公+忠臣/反贼/内奸）
 virtual bool withMounts() const { return false; } // 牌堆是否加入官方 7 张坐骑
 virtual int distanceBonus() const { return 0; } // 模式整体距离修正（预留：远距离/多人模式）
 virtual void onGameStart(Game* g);
@@ -71,6 +72,28 @@ virtual int playerCount() const { return 4; }
 virtual bool teamMode() const { return true; }
 virtual bool withMounts() const { return true; }
 };
+// 身份局（5 人 / 8 人）：自由混战 + 隐藏身份；主公身份公开，其余身份仅在结算时揭示。
+// 胜负由 Game::identityWinner() 判定：主公+忠臣胜 / 反贼胜 / 内奸胜。
+// 说明：AI 决策目前按“完整身份信息”评估同阵营/敌方（便于离线自检与压测），玩家界面只公开主公。
+class ModeIdentity : public GameMode {
+public:
+explicit ModeIdentity(int count = 5) : n(count) {}
+virtual std::string name() const { return n >= 8 ? "身份局·8人" : "身份局·5人"; }
+virtual std::string desc() const {
+return n >= 8
+? "8 人身份局（1主公 2忠臣 4反贼 1内奸），每人开局 4 张，军争 160 张牌堆（含坐骑）"
+: "5 人身份局（1主公 1忠臣 2反贼 1内奸），每人开局 4 张，军争 160 张牌堆（含坐骑）";
+}
+virtual int initialHand(bool firstPlayer) const { (void)firstPlayer; return 4; }
+virtual int initialHandForSeat(int seat) const { (void)seat; return 4; }
+virtual int playerCount() const { return n; }
+virtual bool identityMode() const { return true; }
+virtual bool withMounts() const { return true; }
+virtual bool isGameOver(Game* g);
+virtual Player* pickWinner(Game* g);
+private:
+int n;
+};
 // 模式注册表：与武将注册表同理，统一持有并在退出时释放
 class ModeRegistry {
 public:
@@ -91,6 +114,8 @@ Holder() {
 list.push_back(std::unique_ptr<GameMode>(new ModeDuel()));
 list.push_back(std::unique_ptr<GameMode>(new ModeBarrage()));
 list.push_back(std::unique_ptr<GameMode>(new ModeTeam2v2()));
+list.push_back(std::unique_ptr<GameMode>(new ModeIdentity(5)));
+list.push_back(std::unique_ptr<GameMode>(new ModeIdentity(8)));
 }
 };
 static Holder& holder() { static Holder h; return h; }

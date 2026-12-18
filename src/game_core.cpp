@@ -23,8 +23,18 @@ addSeat(p2);
 initDeck();
 }
 
+bool Game::isIdentityMode() const { return mode != NULL && mode->identityMode(); }
+bool Game::isMultiPlayerMode() const { return teamMode || isIdentityMode(); }
+
+// 菜单中的阵营标签：1v1/2v2 显示“我方/敌方”；身份局隐藏身份，不显示阵营标签
+string Game::campTag(Player* viewer, Player* q) const {
+if (isIdentityMode()) return "";
+return sameTeam(viewer, q) ? "（我方）" : "（敌方）";
+}
+
 Player* Game::otherPlayer(Player* p) {
-if (teamMode) {
+if (p == NULL) return NULL;
+if (isMultiPlayerMode()) {
 Player* e = firstAliveEnemy(p);
 if (e != NULL) return e;
 }
@@ -34,6 +44,15 @@ return (p == p1) ? p2 : p1;
 // ==================== 队伍 / 座位工具（2v2） ====================
 bool Game::sameTeam(Player* a, Player* b) const {
 if (a == NULL || b == NULL) return false;
+if (a == b) return true;
+// 身份局：按阵营判定同/敌方（主公+忠臣同阵营；反贼彼此同阵营；内奸独自为营）
+if (isIdentityMode() && a->identity != ID_NONE && b->identity != ID_NONE) {
+bool aLordSide = (a->identity == ID_LORD || a->identity == ID_LOYALIST);
+bool bLordSide = (b->identity == ID_LORD || b->identity == ID_LOYALIST);
+if (aLordSide && bLordSide) return true;
+if (a->identity == ID_REBEL && b->identity == ID_REBEL) return true;
+return false; // 内奸与任何人（含主公方/反贼）都不是同阵营
+}
 return a->team == b->team;
 }
 
@@ -65,7 +84,7 @@ std::vector<Player*> r;
 if (p == NULL) return r;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
 Player* q = seatOrder[i];
-if (q != NULL && !q->isDead && q != p && q->team != p->team) r.push_back(q);
+if (q != NULL && !q->isDead && q != p && !sameTeam(p, q)) r.push_back(q);
 }
 return r;
 }
@@ -75,7 +94,7 @@ std::vector<Player*> r;
 if (p == NULL) return r;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
 Player* q = seatOrder[i];
-if (q != NULL && !q->isDead && q != p && q->team == p->team) r.push_back(q);
+if (q != NULL && !q->isDead && q != p && sameTeam(p, q)) r.push_back(q);
 }
 return r;
 }
@@ -126,6 +145,7 @@ Player* q = seatOrder[i];
 if (i > 0) os << " → ";
 os << "[" << (i + 1) << "号位 " << q->name;
 if (teamMode) os << "·" << teamName(q->team);
+else if (q->isLord) os << "·主公";
 if (q->isDead) os << "(阵亡)";
 os << "]";
 }
@@ -211,8 +231,12 @@ Player* p = seatOrder[i];
 if (p == NULL) { fail("seatOrder contains NULL"); continue; }
 for (size_t j = 0; j < i; ++j) if (seatOrder[j] == p) fail("duplicate player pointer in seatOrder");
 if (p->seat != (int)i + 1) fail("seat number mismatch for " + p->name);
+if (!isIdentityMode()) { // 身份局不按固定座位分队（阵营由 identity 决定）
 int expectedTeam = (p->seat == 1 || p->seat == 4) ? 0 : 1;
 if (p->team != expectedTeam) fail("team mismatch for " + p->name);
+}
+if ((int)p->identity < (int)ID_NONE || (int)p->identity > (int)ID_RENEGADE)
+fail("invalid identity value for " + p->name);
 }
 if (seatOrder.size() >= 1 && seatOrder[0] != p1) fail("p1 is not seat 1");
 if (seatOrder.size() >= 2 && seatOrder[1] != p2) fail("p2 is not seat 2");
@@ -351,6 +375,26 @@ addSeat(extraOwners[1].get());
 initDeck(true);            // 160 张：153 张基础牌 + 官方 7 张坐骑
 cout << "\n【2v2 团队战】1 号位 玩家1（蓝队）· 2 号位 电脑甲（红队）· 3 号位 电脑乙（红队）· 4 号位 队友（蓝队）" << endl;
 cout << "  牌堆：160 张（军争官方牌表 + 7 张坐骑）；1/4 号位为一队，2/3 号位为一队，一队全灭则另一队获胜。" << endl;
+}
+
+// ==================== 身份局：建立 N 个座位与军争牌堆 ====================
+void Game::setupIdentitySeats() {
+if (!isIdentityMode()) return;
+int n = mode->playerCount();
+if (n < 3) n = 5;
+p1->name = "玩家1";
+p1->isAI = forceAllAI;
+p2->name = "电脑2";
+p2->isAI = true;
+while ((int)seatOrder.size() < n) {
+string nm = "电脑" + to_string((int)seatOrder.size() + 1);
+extraOwners.push_back(std::unique_ptr<Player>(new Player(nm, GeneralRegistry::get(0)->maxHp(), true, this)));
+addSeat(extraOwners.back().get());
+}
+initDeck(true); // 身份局使用军争 160 张牌堆（含官方 7 张坐骑）
+cout << "\n【身份局】" << n << " 人身份场：1 号位 玩家1（主公）· 其余为电脑玩家；军争牌堆 160 张（含坐骑）。" << endl;
+cout << "  身份配置：" << (n >= 8 ? "1 主公 2 忠臣 4 反贼 1 内奸" : "1 主公 1 忠臣 2 反贼 1 内奸")
+<< "；主公身份公开，其余身份隐藏，结算时揭示。" << endl;
 }
 
 // ==================== 距离系统 ====================
@@ -730,6 +774,17 @@ return c;
 
 // 开局发牌：先手3张，后手4张（原代码开局无人发牌，手牌为0）
 void Game::dealInitial() {
+if (isIdentityMode()) {
+cout << "\n【开局发牌】身份局（" << seatOrder.size() << " 人）：" << endl;
+for (size_t i = 0; i < seatOrder.size(); ++i) {
+Player* pl = seatOrder[i];
+if (pl == NULL || pl->isDead) continue;
+int n = (mode != NULL) ? mode->initialHandForSeat(pl->seat) : 4;
+cout << "  " << pl->seat << "号位 " << pl->name << (pl->isLord ? "（主公）" : "") << " " << n << " 张" << endl;
+pl->draw(n);
+}
+return;
+}
 if (teamMode) {
 cout << "\n【开局发牌】2v2 团队战：" << endl;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
@@ -756,7 +811,9 @@ cout << "║   1v1 单挑：153 张（不含坐骑）   2v2 团队战：160 张�
 cout << "╚══════════════════════════════════════════════════════════════╝" << endl;
 chooseMode();
 if (mode != NULL && mode->teamMode()) setupTeamSeats();
+else if (isIdentityMode()) setupIdentitySeats();
 chooseGenerals();
+if (isIdentityMode()) assignIdentities(seatCount(), 1); // 1 号位主公（身份分配在选将之后，主公体力上限+1）
 if (mode != NULL) mode->onGameStart(this);
 dealInitial();
 enforceInvariants(this, "dealInitial");
@@ -805,6 +862,33 @@ return winner;
 
 // ==================== 本局结算面板 ====================
 void Game::showGameSummary(Player* winner, int turns) {
+if (isIdentityMode()) {
+int iw = identityWinner();
+cout << "\n╔═══════════════════════ 本 局 结 算 ═══════════════════════╗" << endl;
+cout << "║  模式: " << modeName() << "    回合数: " << turns << endl;
+cout << "╟───────────────────────────────────────────────────────────╢" << endl;
+for (size_t k = 0; k < seatOrder.size(); ++k) {
+Player* pl = seatOrder[k];
+bool win = false;
+if (iw == IDW_LORD_SIDE) win = (pl->identity == ID_LORD || pl->identity == ID_LOYALIST);
+else if (iw == IDW_REBELS) win = (pl->identity == ID_REBEL);
+else if (iw == IDW_RENEGADE) win = (pl->identity == ID_RENEGADE);
+cout << "║  " << (win ? "★ " : "  ") << pl->seat << "号位 " << pl->name
+<< "（" << pl->generalName() << "·" << identityName(pl->identity) << "）"
+<< (win ? "胜者" : "败者") << (pl->isDead ? "（已阵亡）" : "") << endl;
+cout << "║     体力 " << pl->hp << "/" << pl->maxHp << " " << hpBar(max(0, pl->hp), pl->maxHp)
+<< "   剩余手牌 " << pl->handCards.size() << " 张" << endl;
+cout << "║     累计摸牌 " << pl->totalDrawn << " 张  累计离手/使用 " << pl->totalUsed
+<< " 张  额外获得 " << pl->gainedCount << " 张" << endl;
+}
+cout << "╟───────────────────────────────────────────────────────────╢" << endl;
+if (iw == IDW_LORD_SIDE) cout << "║  ★ 主公与忠臣阵营获胜！★" << endl;
+else if (iw == IDW_REBELS) cout << "║  ★ 反贼阵营获胜！★" << endl;
+else if (iw == IDW_RENEGADE) cout << "║  ★ 内奸获胜！★" << endl;
+else cout << "║  ★ 平局 ★" << endl;
+cout << "╚═══════════════════════════════════════════════════════════╝" << endl;
+return;
+}
 cout << "\n╔═══════════════════════ 本 局 结 算 ═══════════════════════╗" << endl;
 cout << "║  模式: " << modeName() << "    回合数: " << turns << endl;
 cout << "╟───────────────────────────────────────────────────────────╢" << endl;

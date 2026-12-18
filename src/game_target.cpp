@@ -150,7 +150,7 @@ cout << "\n  请选择【" << cardNameOf(t, ELEM_NONE) << "】的目标:" << end
 for (size_t k = 0; k < cands.size(); ++k) {
 Player* p = cands[k];
 cout << "   " << (k + 1) << ". " << p->seat << "号位 " << p->name
-<< "（" << (sameTeam(current, p) ? "我方" : "敌方") << "）"
+<< campTag(current, p)
 << "  体力 " << p->hp << "/" << p->maxHp
 << "  手牌 " << p->handCards.size() << " 张"
 << "  距离 " << distanceBetween(current, p)
@@ -173,7 +173,7 @@ return cands[c - 1];
 Player* Game::aiPickTarget(Player* current, CardType t) {
 std::vector<Player*> cands = legalTargets(current, t);
 if (cands.empty()) return NULL;
-if (!teamMode) {
+if (!isMultiPlayerMode()) {
 // 官方允许【火攻】自己，但 AI 单挑仍优先选择其他合法目标（不主动自伤）
 for (size_t i = 0; i < cands.size(); ++i) if (cands[i] != current) return cands[i];
 return cands[0];
@@ -275,7 +275,7 @@ return best;
 // 保证出牌阶段不会因为距离不够而整段放弃（锦囊、装备、桃仍然要正常打）
 Player* Game::aiPickPrimaryEnemy(Player* current) {
 if (current == NULL) return NULL;
-if (!teamMode) return firstAliveEnemy(current);
+if (!isMultiPlayerMode()) return firstAliveEnemy(current);
 std::vector<Player*> foes = enemiesOf(current);
 if (foes.empty()) return NULL;
 Player* inRange = aiPickTarget(current, CARD_SHA);
@@ -293,7 +293,7 @@ return best;
 
 // AI 选【借刀杀人】的被借刀者：必须是敌方、有武器，且其攻击范围内有“我方敌人”（最好能逼他打自己人）
 Player* Game::aiPickJiedaoVictim(Player* current) {
-if (!teamMode) return NULL;
+if (!isMultiPlayerMode()) return NULL;
 Player* best = NULL;
 double bestScore = -1e9;
 std::vector<Player*> foes = enemiesOf(current);
@@ -315,13 +315,13 @@ return best;
 
 // 群体锦囊是否“伤敌八百、自损一千”：用记牌器算期望收益（<=0 视为会亏，不建议放）
 bool Game::teamAoeHurtsAllies(Player* current, CardType t) {
-if (!teamMode) return false;
+if (!isMultiPlayerMode()) return false;
 return teamAoeValue(current, t) <= 0.0;
 }
 
 // 【桃园结义】是否对我方更有利：按“缺血的回复价值”加权比较（残血队友 2.0、缺 2 点以上 1.3、普通 1.0）
 bool Game::teamTaoyuanGood(Player* current) {
-if (!teamMode) return false;
+if (!isMultiPlayerMode()) return false;
 double allyGain = 0.0, enemyGain = 0.0;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
 Player* q = seatOrder[i];
@@ -361,7 +361,7 @@ if (g == NULL || self == NULL) return false;
 for (size_t i = 0; i < g->seatOrder.size(); ++i) {
 Player* q = g->seatOrder[i];
 if (q == NULL || q->isDead || q == self) continue;
-if (!g->teamMode) {
+if (!g->isMultiPlayerMode()) {
 Player* other = (self == g->p1) ? g->p2 : g->p1;
 if (q != other) continue;
 } else if (g->sameTeam(self, q)) continue;

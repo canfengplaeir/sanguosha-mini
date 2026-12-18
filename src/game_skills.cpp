@@ -27,7 +27,7 @@ return string("?");
 };
 vector<int> picks;
 if (current->isAI) {
-Player* foe = teamMode ? aiPickPrimaryEnemy(current) : otherPlayer(current);
+Player* foe = isMultiPlayerMode() ? aiPickPrimaryEnemy(current) : otherPlayer(current);
 picks = aiPickZhihengCards(current, foe);
 if (picks.empty()) return false;
 cout << "AI 决策(制衡)：弃置 " << picks.size() << " 张牌（";
@@ -309,14 +309,15 @@ if (p == NULL) continue;
 if (i == lordSeat - 1) { setLord(p); continue; }
 p->identity = (k < (int)rest.size()) ? rest[k++] : ID_NONE;
 }
+// 主公身份公开；其余身份只在结算面板揭示（玩家界面保持隐藏）
 cout << "  【身份局】" << n << " 人身份分配完成：";
 for (int i = 0; i < n; ++i) {
 Player* p = seatOrder[i];
 if (p == NULL) continue;
 if (i > 0) cout << "，";
-cout << (i + 1) << "号位 " << p->name << "=" << identityName(p->identity);
+cout << (i + 1) << "号位 " << p->name << "=" << (p->isLord ? "主公" : "身份未知");
 }
-cout << "。" << endl;
+cout << "（其余身份隐藏，结算时揭示）。" << endl;
 }
 
 // 身份局胜负归属：
@@ -347,6 +348,7 @@ if (p == NULL || p->isDead) continue;
 ++aliveN;
 if (p->identity != ID_RENEGADE) onlyRene = false;
 }
+if (aliveN == 0) return IDW_NONE; // 同归于尽：平局
 if (aliveN == 1 && onlyRene) return IDW_RENEGADE;
 return IDW_REBELS;
 }

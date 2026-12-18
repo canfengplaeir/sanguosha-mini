@@ -65,8 +65,8 @@ return true;
 if (t == CARD_WUZHONGSHENGYOU) return true;         // 直接抵消对手摸 2 张
 if (t == CARD_TAOYUAN) {
 if (target == NULL || target->hp >= target->maxHp) return false; // 对方回不了血，不值得交无懈
-if (teamMode) {
-// 2v2：敌方残血（马上要被救回）必挡；我方无人缺血时，纯属资敌的回复也挡掉
+if (isMultiPlayerMode()) {
+// 多人（2v2 / 身份局）：敌方残血（马上要被救回）必挡；我方无人缺血时，纯属资敌的回复也挡掉
 if (target->hp <= 1) return true;
 bool allyHurt = false;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
@@ -509,7 +509,7 @@ return (bestCost < threshold) ? best : -1;
 Player* Game::aiPickDisruptTarget(Player* current, bool toThief) {
 (void)toThief;
 if (current == NULL) return NULL;
-if (teamMode) {
+if (isMultiPlayerMode()) {
 Player* bestAlly = NULL;
 int bestScore = 0;
 vector<Player*> mates = alliesOf(current);
@@ -532,7 +532,7 @@ return aiPickTarget(current, CARD_GUOHECHAIQIAO);
 // ==================== AI 核心出牌逻辑 (优先级决策循环) ====================
 void Game::aiPlayPhase(Player* current, Player* opponent) {
 cout << "\n[AI 出牌阶段] " << current->name << " 思考中..." << endl;
-if (teamMode) {
+if (isMultiPlayerMode()) {
 opponent = aiPickPrimaryEnemy(current);
 if (opponent == NULL) { cout << "  没有可攻击的敌方角色，结束出牌阶段。" << endl; return; }
 cout << "  AI 目标评估：本回合主要进攻 " << opponent->seat << "号位 " << opponent->name
@@ -546,10 +546,11 @@ int safetyLimit = 60; // 陆逊【连营】可能连续补牌，放宽循环上�
 while (safetyLimit-- > 0) {
 // [修复3] 死亡检查
 if (current->isDead) break;
-if (teamMode) {
+if (isIdentityMode() && mode != NULL && mode->isGameOver(this)) break; // 身份局胜负已分：立即停止出牌
+if (isMultiPlayerMode()) {
 opponent = aiPickPrimaryEnemy(current); // 每轮重新评估最合适的进攻目标
 if (opponent == NULL) break;
-} else if (opponent->isDead) break;
+} else if (opponent == NULL || opponent->isDead) break;
 int handLimit = max(1, current->hp) + mode->handLimitBonus();
 // 【袁术·庸肆】弃牌阶段开始时还要额外弃 X 张手牌，AI 按“实际可保留手牌 = 体力上限 + X”判断是否溢出手牌
 int yongsiPenalty = 0;
@@ -628,7 +629,7 @@ useWugu(current, opponent);
 continue;
 }
 // 优先级2c：【桃园结义】——自己缺血且不亏时使用
-bool taoyuanOK = teamMode
+bool taoyuanOK = isMultiPlayerMode()
 ? teamTaoyuanGood(current)
 : (current->hp < current->maxHp && (opponent->hp >= opponent->maxHp || current->hp <= opponent->hp));
 if (current->findCard(CARD_TAOYUAN) != -1 && taoyuanOK) {
@@ -647,7 +648,7 @@ hasElemSource = true;
 if (current->weaponType() == CARD_ZHUQUE && current->findCard(CARD_SHA) != -1) hasElemSource = true;
 bool canChain = false;
 if (hasElemSource) {
-if (teamMode) {
+if (isMultiPlayerMode()) {
 // 【2v2 修复】主攻目标可能已横置，但只要还有未横置的敌人，就应继续用铁索横置之
 Player* tt = aiPickTarget(current, CARD_TIESUO);
 canChain = (tt != NULL && !tt->chained);
@@ -666,7 +667,7 @@ continue;
 }
 // 优先级2e：【借刀杀人】——对手装备武器时，逼其出杀或弃掉武器
 if (current->findCard(CARD_JIEDAO) != -1) {
-Player* victim = teamMode ? aiPickJiedaoVictim(current)
+Player* victim = isMultiPlayerMode() ? aiPickJiedaoVictim(current)
 : ((opponent->hasWeapon() && inShaRange(opponent, current)) ? opponent : NULL);
 if (victim != NULL) {
 cout << "AI 决策(借刀)：" << victim->name << " 装备武器，使用【借刀杀人】逼其出杀或交出武器。" << endl;
@@ -759,7 +760,7 @@ continue;
 }
 // 优先级4b：削弱——【过河拆桥】先拆对手手牌/装备；2v2 若队友判定区有乐/兵/闪电，优先帮队友拆掉
 {
-Player* gt = teamMode ? aiPickDisruptTarget(current, false) : aiPickTarget(current, CARD_GUOHECHAIQIAO);
+Player* gt = isMultiPlayerMode() ? aiPickDisruptTarget(current, false) : aiPickTarget(current, CARD_GUOHECHAIQIAO);
 if (gt != NULL && aiWorthDisrupting(gt, false, current)) {
 bool allyJudge = sameTeam(current, gt);
 if (allyJudge) {
@@ -779,7 +780,7 @@ continue;
 // 优先级4b'：【甘宁·奇袭】——挑一张黑色手牌当【过河拆桥】（AI 加强：保命牌不动，死杀/多余杀/无配合酒优先；
 // 2v2 优先帮队友拆掉判定区的【乐不思蜀】/【兵粮寸断】/【闪电】）
 if (current->general != NULL && current->general->isQixi()) {
-Player* qt = teamMode ? aiPickDisruptTarget(current, false) : aiPickTarget(current, CARD_GUOHECHAIQIAO);
+Player* qt = isMultiPlayerMode() ? aiPickDisruptTarget(current, false) : aiPickTarget(current, CARD_GUOHECHAIQIAO);
 if (qt != NULL && aiWorthDisrupting(qt, false, current)) {
 bool allyJudge = sameTeam(current, qt);
 int qi = aiPickQixiCard(current, opponent, allyJudge);
@@ -853,7 +854,7 @@ if (hasRed) cout << "AI 应对【急救】：对手回合外红色手牌可当�
 if (opponent->general->isLijian() && !opponent->lijianUsed) {
 cout << "AI 应对【离间】：对手可弃牌令两名男性角色决斗，男性角色注意保留【杀】。" << endl;
 }
-if (hasJijiangActive(opponent) && teamMode) {
+if (hasJijiangActive(opponent) && isMultiPlayerMode()) {
 cout << "AI 应对【激将】：对手为主公技持有者，可向蜀势力队友借【杀】，对蜀势力敌人保留【闪】。" << endl;
 }
 if (hasHujiaActive(opponent)) {
@@ -896,11 +897,11 @@ bool hasDuel = current->findCard(CARD_JU_DUEL) != -1;
 // 优先级4c：【南蛮入侵】——有决斗时作为连招先手，否则按记牌概率判断
 if (current->findCard(CARD_NANMANRUQIN) != -1) {
 bool useNm = false;
-if (teamMode) {
-// 【2v2 AI 优化】逐人估算“没【杀】的概率 × 收益权重”（队友受伤为负、敌方残血为正），正期望才放
+if (isMultiPlayerMode()) {
+// 【多人 AI 优化】逐人估算“没【杀】的概率 × 收益权重”（队友受伤为负、敌方残血为正），正期望才放
 double aoeVal = teamAoeValue(current, CARD_NANMANRUQIN);
 useNm = (aoeVal >= 0.5) || (hasDuel && aoeVal >= -0.25);
-cout << "AI 2v2 评估：【南蛮入侵】我方期望收益 " << aoeVal
+cout << "AI 多人评估：【南蛮入侵】我方期望收益 " << aoeVal
 << (useNm ? "，决定使用。" : "，收益不足/会误伤队友，暂不使用。") << endl;
 } else {
 useNm = opponent->armorType() != CARD_TENGJIA && (hasDuel || pSha <= 50) && glR1 < 70;
@@ -928,10 +929,10 @@ bool followUpZhangba = canUseShaNow && shaInRange && current->weaponType() == CA
 bool hasFollowUpAttack = followUpSha || followUpZhangba;
 if (current->findCard(CARD_WANJIANQIFA) != -1) {
 bool useWj = false;
-if (teamMode) {
+if (isMultiPlayerMode()) {
 double aoeVal = teamAoeValue(current, CARD_WANJIANQIFA);
 useWj = (aoeVal >= 0.5 && (hasFollowUpAttack || pShan < 60)) || (aoeVal >= 1.3);
-cout << "AI 2v2 评估：【万箭齐发】我方期望收益 " << aoeVal
+cout << "AI 多人评估：【万箭齐发】我方期望收益 " << aoeVal
 << (useWj ? "，决定使用。" : "，收益不足/会误伤队友，暂不使用。") << endl;
 } else {
 useWj = opponent->armorType() != CARD_TENGJIA && (hasFollowUpAttack || pShan < 50) && glR1 < 70;
@@ -1231,7 +1232,7 @@ return s;
 
 // 2v2：武器对“所有存活敌人”的最高评分（1v1 等价于原 weaponScoreForAI）
 int Game::weaponScoreVsEnemies(Player* self, CardType t) {
-if (!teamMode) {
+if (!isMultiPlayerMode()) {
 Player* e = firstAliveEnemy(self);
 return weaponScoreForAI(self, e != NULL ? e : p2, t);
 }
@@ -1246,7 +1247,7 @@ return best;
 }
 
 int Game::armorScoreVsEnemies(Player* self, CardType t) {
-if (!teamMode) {
+if (!isMultiPlayerMode()) {
 Player* e = firstAliveEnemy(self);
 return armorScoreForAI(self, e != NULL ? e : p2, t);
 }
@@ -1261,7 +1262,7 @@ return best;
 }
 
 int Game::mountScoreVsEnemies(Player* self, CardType t) {
-if (!teamMode) {
+if (!isMultiPlayerMode()) {
 Player* e = firstAliveEnemy(self);
 return mountScoreForAI(self, e, t);
 }
@@ -1284,7 +1285,7 @@ return best;
 // 2v2：群体锦囊【南蛮入侵】/【万箭齐发】的期望收益 = Σ 受伤概率 × 权重
 // 队友受伤为负（残血队友权重更高），敌方受伤为正（残血敌人可能直接击杀）
 double Game::teamAoeValue(Player* current, CardType t) {
-if (!teamMode) return 0.0;
+if (!isMultiPlayerMode()) return 0.0;
 CardType need = (t == CARD_NANMANRUQIN) ? CARD_SHA : CARD_SHAN;
 double gain = 0.0;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
@@ -1331,7 +1332,7 @@ bool Game::enemyHasWeapon(Player* current, CardType w) const {
 for (size_t i = 0; i < seatOrder.size(); ++i) {
 Player* q = seatOrder[i];
 if (q == NULL || q->isDead || q == current) continue;
-if (!teamMode) { if (q != (current == p1 ? p2 : p1)) continue; }
+if (!isMultiPlayerMode()) { if (q != (current == p1 ? p2 : p1)) continue; }
 else if (sameTeam(current, q)) continue;
 if (q->weaponType() == w) return true;
 }

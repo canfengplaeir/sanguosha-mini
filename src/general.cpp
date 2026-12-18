@@ -193,7 +193,7 @@ if (others.empty()) break;
 cout << "  【遗计】是否将刚摸到的牌交给其他角色？（还可交出 " << pool.size() << " 张）" << endl;
 for (size_t i = 0; i < others.size(); ++i) {
 cout << "   " << (i + 1) << ". " << others[i]->seat << "号位 " << others[i]->name
-<< "（" << (g->sameTeam(victim, others[i]) ? "我方" : "敌方") << "）" << endl;
+<< g->campTag(victim, others[i]) << endl;
 }
 cout << "   0. 不再交出，自己留着" << endl << "  选择目标: ";
 int c = 0; bool eof = false;

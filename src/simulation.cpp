@@ -40,6 +40,8 @@ void runAiSelfPlaySimulation() {
     int totalTurns = 0;
     int firstWins = 0, secondWins = 0, draws = 0;
     bool isTeam = (simMode != NULL && simMode->teamMode());
+    bool isIdentity = (simMode != NULL && simMode->identityMode());
+    int lordWins = 0, rebelWins = 0, renegadeWins = 0; // 身份局：各阵营胜场
 
     for (int i = 0; i < n; ++i) {
         // 每局独立派生种子：同主种子可复现整批，也能单独定位/复现第 i 局
@@ -54,18 +56,34 @@ void runAiSelfPlaySimulation() {
         int turns = 0;
         vector<string> generals;
         vector<int> teams;
+        vector<int> identities;
+        int identityWin = IDW_NONE;
         {
             ScopedCoutCapture cap; // 吞掉整局输出，实现静默模拟
             winner = game.run();
             turns = game.turnNo;
+            identityWin = game.identityWinner();
             for (size_t k = 0; k < game.seatOrder.size(); ++k) {
                 generals.push_back(game.seatOrder[k]->generalName());
                 teams.push_back(game.seatOrder[k]->team);
+                identities.push_back((int)game.seatOrder[k]->identity);
             }
         }
         totalTurns += turns;
         for (size_t k = 0; k < generals.size(); ++k) stats[generals[k]].games++;
-        if (winner == NULL) {
+        if (isIdentity) {
+            if (identityWin == IDW_NONE) draws++;
+            else if (identityWin == IDW_LORD_SIDE) lordWins++;
+            else if (identityWin == IDW_REBELS) rebelWins++;
+            else if (identityWin == IDW_RENEGADE) renegadeWins++;
+            for (size_t k = 0; k < generals.size(); ++k) {
+                bool win = false;
+                if (identityWin == IDW_LORD_SIDE) win = (identities[k] == ID_LORD || identities[k] == ID_LOYALIST);
+                else if (identityWin == IDW_REBELS) win = (identities[k] == ID_REBEL);
+                else if (identityWin == IDW_RENEGADE) win = (identities[k] == ID_RENEGADE);
+                if (win) stats[generals[k]].wins++;
+            }
+        } else if (winner == NULL) {
             draws++;
         } else {
             bool blueWin = (winner->team == 0);
@@ -79,7 +97,12 @@ void runAiSelfPlaySimulation() {
 
     cout << "\n────────── 模拟结果（共 " << n << " 局，种子 " << useed << "，模式【"
          << (simMode != NULL ? simMode->name() : string("1v1 单挑")) << "】）──────────" << endl;
-    if (isTeam) {
+    if (isIdentity) {
+        cout << "  主公+忠臣方胜: " << lordWins << " 局 (" << fixed << setprecision(1)
+             << (100.0 * lordWins / n) << "%)   反贼方胜: " << rebelWins << " 局 ("
+             << (100.0 * rebelWins / n) << "%)   内奸胜: " << renegadeWins << " 局 ("
+             << (100.0 * renegadeWins / n) << "%)   平局: " << draws << " 局" << endl;
+    } else if (isTeam) {
         cout << "  蓝队（1/4 号位）胜: " << firstWins << " 局 (" << fixed << setprecision(1)
              << (100.0 * firstWins / n) << "%)   红队（2/3 号位）胜: " << secondWins << " 局 ("
              << (100.0 * secondWins / n) << "%)   平局: " << draws << " 局" << endl;
