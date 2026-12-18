@@ -31,3 +31,4 @@ ctest --test-dir build --output-on-failure
 - [ ] 新增/修改了对应测试或自检场景
 - [ ] 规则改动已核对官方 FAQ / 规则集
 - [ ] 快照相关改动已更新 `SGS_SNAPSHOT` 版本与 round-trip 测试（如适用）
+- [ ] 已递增 `VERSION` 并在 `README.md`「更新日志」添加对应 `### vX.Y.Z（日期）` 条目

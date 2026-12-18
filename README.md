@@ -1,7 +1,51 @@
 # 三国杀 · 极简版（正式版 1.2）
 
-军争篇官方真牌堆（1v1 153 张不含坐骑 / 2v2 160 张含官方 7 张坐骑）、**27 名武将**（五虎上将 + 标准版 21 名，其中 26 名具名武将进入「标将池」，开局随机抽 5 名供玩家五选一）、
-**1v1 单挑 / 无限火力 / 2v2 团队战**、距离系统与座位位置显示、C++17 多文件工程。
+军争篇官方真牌堆（1v1 153 张不含坐骑 / 多人模式 160 张含官方 7 张坐骑）、**27 名武将**（五虎上将 + 标准版 21 名，其中 26 名具名武将进入「标将池」，开局随机抽 5 名供玩家五选一）、
+**1v1 单挑 / 无限火力 / 2v2 团队战 / 5 人、8 人身份局**、距离系统与座位位置显示、C++17 多文件工程。
+
+当前版本：**v1.2.3**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
+
+## 更新日志
+
+> 约定：每次更新必须递增根目录 `VERSION`，并在本节顶部按版本号记录变更（详见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 第 4 节）。
+
+### v1.2.3（2026-12-18）
+
+**构建产物自动发布与版本记录**
+- 新增 `VERSION` 文件（当前 `1.2.3`）与 `scripts/release_notes.py`（从本更新日志提取对应版本内容作为 Release 说明）。
+- GitHub Actions 在 Linux（GCC/Clang + ASan/UBSan）、macOS、Windows MinGW 构建与全部测试通过后，由 `release` 任务自动发布/更新 GitHub Release（标签 `vVERSION`）：
+  - `sanguosha-mini-windows-x64.zip`：`sgs.exe`、`sgs_selftest.exe`、`smoke_test.exe` 与文档；
+  - `sanguosha-mini-linux-x86_64.tar.gz`：`sgs`、`sgs_selftest`、`smoke_test` 与文档；
+  - `sanguosha-mini-macos-<arch>.tar.gz`：同上（按 runner 架构命名）。
+- 约定：每次更新同步 `VERSION` 与 README 更新日志，推送到 `main` 即触发 CI 与 Release 产物刷新。
+
+### v1.2.2（2026-12-18）
+
+**新增：5 / 8 人身份局与【方天画戟】**
+- 新增 `ModeIdentity(5)`「身份局·5人」与 `ModeIdentity(8)`「身份局·8人」：军争 160 张牌堆（含坐骑）、每人 4 张开局、身份分配（1 主 1 忠 2 反 1 内 / 1 主 2 忠 4 反 1 内）、主公体力上限 +1；主公身份公开，其余显示「身份未知」，结算面板揭示全部身份。
+- 身份胜负四口径：主公+忠臣胜 / 反贼胜 / 内奸胜 / 全员阵亡平局；主公阵亡后立即终止出牌阶段与后续回合流程。
+- 多人结算推广：`sameTeam` 按身份阵营判定；【南蛮入侵】【万箭齐发】【桃园结义】【五谷丰登】【铁索连环】【借刀杀人】、濒死求援、AI 阵营评分均支持 N 人；静默模拟按阵营统计胜场。
+- 新增【方天画戟】：使用最后一张手牌【杀】（含【武圣】【龙胆】等手牌转化）可额外指定至多 2 名合法目标；玩家自选、AI 只追加敌方；用装备区武器本身转化时不触发。
+- 自检：新增身份局分布/同阵营/胜负口径/多人锦囊/5&8 人多种子完整结算、方天画戟场景；快照等价、录制回放与同种子重放扩展至全部 5 种模式（`--verify` 382 项）。
+
+### v1.2.1（2026-12-18）
+
+**AI 装备区评估、失败输入自动缩小与贡献规范**
+- 新增 `aiEquippedCardKeepValue()` 统一评估装备槽价值：【制衡】会弃置“手牌有更强同槽装备”的旧武器/防具（并保留受伤时换【白银狮子】回血）；【奇袭】可评估并使用装备区黑色牌；【国色】无合适方块手牌时回退方块装备。
+- 自检输入录制/回放：`ScriptedInput` 记录每条动作（菜单选择 / 原始命令词），`ReplayInput` 按动作序列重放；`script` 策略失败时自动 delta-debug（ddmin）缩到 1-minimal，失败制品新增 `input.txt` 与 `input_min.txt`。
+- 新增【刚烈】【反馈】“伤害来源为自身”不触发的守卫与回归场景。
+- 新增 `CONTRIBUTING.md`（Conventional Commits、分支与 PR 流程、检查清单、代码风格、扩展放置指南）与 `.github/pull_request_template.md`。
+
+### v1.2.0（2026-12-18）
+
+**初始发布基线**
+- 工程结构：`game.cpp` 按职责拆为 `game_core / game_target / game_turn / game_play / game_cards / game_skills` 六个模块；源码与文档统一 UTF-8（Windows 控制台切代码页 65001）；新增 CMake 与 GitHub Actions（Linux GCC/Clang + ASan/UBSan、macOS、Windows MinGW）；Makefile 支持 `test` / `fuzz` / `clean` 与头文件依赖跟踪。
+- 确定性：新增 `src/rng.h`（xoshiro256** + 拒绝采样 + 自实现 Fisher-Yates 洗牌 + `deriveSeed`）；`Game(seed)` 持有 RNG，每局独立种子，可单局重放。
+- 可验证性：`Game::validateInvariants()` 校验物理牌数与各牌型守恒、实体牌 `uid` 唯一、手牌账本守恒、体力范围、座位/队伍/主公、明牌记忆一致，失败抛 `InvariantViolation` 快速失败；新增实体牌身份 `samePhysicalCard()` 与虚拟牌 `physType` / `physicalCard()` 还原。
+- 自检系统 `sgs_selftest`：`--verify`（RNG、故障注入、同种子重放、官方规则场景矩阵）、`--fuzz --policy ai|script`（AI 自对弈与随机玩家输入）、`--replay`、失败制品落盘与复现命令。
+- 状态快照 `src/snapshot.cpp`：`saveSnapshot()` / `loadSnapshot()` 版本化文本格式、parse-don't-validate、加载即校验不变量；`Game::runLoop()` 可从完整回合边界续跑，自检含“快照→恢复→续跑逐字节等价”变形测试。
+- 规则修复（按官方 FAQ）：1v1 同归于尽判平局；【国色】等虚拟牌离场还原实体牌型与牌名；【反馈】拿【白银狮子】原主回血；【离间】AI 过滤【空城】；【刚烈】伤害不误触发【奸雄】；【火攻】可对在自己使用（非最后手牌）且目标空手时失效；【集智】包含【无懈可击】；【洛神】走正式判定流程并可被【鬼才】改判；【制衡】【急救】【奇袭】【国色】可用装备区对应牌；【武圣】可用装备区红色牌当【杀】（主动/响应/借刀，用掉武器本身时不计其范围与效果）；【流离】弃置武器后按弃置后的攻击范围计算目标。
+- 边界防护：移除手牌/选牌/装备/弃牌/取牌入口统一校验；AI 未知牌池按实体牌型扣减；明牌记忆按 `uid` 去重与清理。
 
 ## 目录结构
 
@@ -12,7 +56,7 @@
 | `src/console.h` / `console.cpp` | 控制台输入输出抽象：`ConsoleInput` 接口（脚本化随机输入可注入）、`ScopedCoutCapture` 输出捕获 RAII |
 | `src/player.h` / `player.cpp` | 角色状态：手牌、`std::optional<Card>` 装备槽、队伍、`knownOppOwner` 明牌牌主、`gainCard()` 统一入牌、`takeHandCardAt()` 边界检查与手牌账本、手牌展示顺序 `handDisplayOrder`、响应与伤害结算 |
 | `src/general.h` / `general.cpp` | 武将接口与 27 名武将技能（五虎上将 + 标准版 26 将补齐）、`GeneralPoolRegistry` 标将池（26 名具名武将，`drawFromPool()` 不重复随机抽样）、`GeneralRegistry` |
-| `src/mode.h` / `mode.cpp` | 模式接口与「1v1 单挑 / 无限火力 / 2v2 团队战」；`ModeRegistry` 用 `unique_ptr` 持有，胜负判定按队伍 |
+| `src/mode.h` / `mode.cpp` | 模式接口与「1v1 单挑 / 无限火力 / 2v2 团队战 / 5 人、8 人身份局」；`ModeRegistry` 用 `unique_ptr` 持有，胜负判定按队伍或身份阵营 |
 | `src/ai.h` / `ai.cpp` | AI 记牌器（多人版未知牌池 `buildUnknownPoolAll`）、概率估算与超几何分布、目标评分、各武将 AI、装备/坐骑价值评分、出牌阶段主循环 `aiPlayPhase`、`IgnoreArmorGuard` RAII 守卫 |
 | `src/game.h` | `Game` 规则内核接口（`Game(seed)` 可复现构造、`Rng rng`、`randomInt`、`validateInvariants`、`InvariantViolation`）、`DamageSourceGuard`、`GameMode` 钩子接口与座次/目标/结算相关声明 |
 | `src/game_core.cpp` | 规则内核·核心：确定性构造/析构、座位与队伍、距离与攻击范围、牌堆（实体牌 `uid` 分配）、判定翻牌（含【鬼才】【天妒】）、选将/选模式、开局、主循环与结算面板、状态不变量自检 `validateInvariants` |
@@ -22,12 +66,13 @@
 | `src/game_cards.cpp` | 规则内核·卡牌结算：`shaStrike`（含武器/防具/流离/无双等）、各类基本牌/锦囊/装备/坐骑效果、`consumeHandCard` 统一出牌入口、`duelLoop`、铁索连环与重铸 |
 | `src/game_skills.cpp` | 规则内核·武将与身份：制衡/苦肉/奇袭/国色/仁德/结姻/青囊/离间等主动技能、主公技（激将/护驾/救援）、身份分配与胜负、拼点、枭姬/空城/无双等技能查询 |
 | `src/snapshot.cpp` | 状态快照/恢复：`Game::saveSnapshot()` / `Game::loadSnapshot()`（版本化文本格式、parse-don't-validate、加载即校验不变量、重点保留 rng/uid/明牌记忆/虚拟牌 physType 等全部状态） |
-| `src/simulation.h` / `simulation.cpp` | AI vs AI 静默模拟 N 局（统计武将胜率、平均回合数、队伍胜率） |
+| `src/simulation.h` / `simulation.cpp` | AI vs AI 静默模拟 N 局（统计武将胜率、平均回合数、队伍或身份阵营胜率） |
 | `src/main.cpp` | 主菜单：开始对局 / 静默模拟 / 退出 |
 | `tests/smoke_test.cpp` | 冒烟回归测试（牌堆守恒、实体牌 uid、明牌记忆、同归于尽平局、国色实体牌还原、反馈拿白银狮子回血、边界防护、不变量自检等） |
 | `tests/selftest.cpp` | 自检可执行 `sgs_selftest`：确定性重放、**回合边界快照→恢复→续跑的变形测试**、AI/随机玩家输入 fuzz、不变量故障注入自检、官方规则场景矩阵、失败材料落盘与复现命令 |
 | `CMakeLists.txt` / `Makefile` / `.gitignore` | CMake 与 Makefile 构建脚本（UTF-8 源码、依赖跟踪、`test`/`fuzz`/`selftest`/`clean` 目标、可选 ASan/UBSan）与忽略规则 |
-| `.github/workflows/ci.yml` | GitHub Actions：Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW 多平台构建与测试 |
+| `VERSION` / `scripts/release_notes.py` | 当前版本号（`1.2.3`）与发布说明生成脚本（从 README 更新日志提取对应版本） |
+| `.github/workflows/ci.yml` | GitHub Actions：Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW 多平台构建与测试；全部通过后自动打包三平台产物并发布/更新 GitHub Release |
 
 ## 参与贡献
 
@@ -57,21 +102,22 @@ ctest --test-dir build --output-on-failure
 ./sgs_selftest --verify                               # 自检：RNG 确定性、故障注入断言、同种子重放逐字节一致
 ./sgs_selftest --fuzz --games 500 --mode all --policy ai --seed 1
 ./sgs_selftest --fuzz --games 500 --mode all --policy script --seed 1
-./sgs_selftest --replay <gameSeed> --mode duel|barrage|team --policy ai|script --out failures
+./sgs_selftest --replay <gameSeed> --mode duel|barrage|team|identity5|identity8 --policy ai|script --out failures
 ```
 
-`--verify` 当前共 **263 项检查**（含快照变形测试、规则场景矩阵、输入录制回放与 delta-debug 合成测试）。
+`--verify` 当前共 **382 项检查**（含五种模式快照变形测试、身份局/方天画戟/规则场景矩阵、输入录制回放与 delta-debug 合成测试）。
 
 - **确定性**：每局使用 `Game(seed)` 自有 `Rng`（xoshiro256** + 拒绝采样 + 自实现洗牌），洗牌/选将/判定/随机选牌全部可复现。
 - **不变量与快速失败**：`Game::validateInvariants()` 在发牌后、每回合结束与终局执行；失败抛 `InvariantViolation`（普通游戏未捕获即快速失败，自检捕获后落盘）。检查项：牌数守恒（按实体牌型）、`uid` 唯一、手牌账本守恒 `totalDrawn+gainedCount-totalUsed==handCards.size()`、`leftByType` 汇总一致、体力范围、座位/队伍/主公、明牌记忆无重复/无过期。
 - **探索策略**：`--policy ai`（全 AI 自对弈）与 `--policy script`（`ScriptedInput` 随机菜单编号/快捷键/取消/垃圾输入/EOF，覆盖真人交互路径）。
 - **失败制品**：`failures/<mode>-<policy>-<seed>/report.txt`（含错误、masterSeed、复现命令）与 `transcript.txt`（完整对局输出）；`--replay` 单局复现。
 - **测试测试器**：`--verify` 对 `validateInvariants` 注入缺牌、重复 uid、账本漂移、体力越界、幽灵/重复明牌记忆等故障，确认必被拦截。
-- **快照/恢复变形测试**（`--verify` 内置）：`Game::runLoop()` 在每次完整回合边界调用可选 `turnBoundaryHook`；测试在第 1/2/3 个回合边界保存快照并中断，再用 `Game(0).loadSnapshot()` 恢复到全新对象、`runLoop()` 续跑，断言**中断前缀 + 续跑输出 == 不中断整局输出（逐字节）**、快照 round-trip 稳定、恢复后通过不变量校验。覆盖三模式，含虚拟【乐不思蜀】、明牌记忆牌主指针、横置/装备/账本等状态；损坏快照（乱码/未来版本/截断/重复 uid）必须被 `loadSnapshot` 拒绝。
-- **规则场景矩阵**：`--verify` 覆盖火攻自攻、集智无懈、洛神判定+鬼才改判、制衡白银狮子、急救红装备、奇袭/国色装备转化、武圣装备区红牌（主动/响应/借刀、朱雀扇本体不计武器效果）、流离弃武器后的攻击范围、铁索+藤甲传导、刚烈/反馈对自伤的防递归守卫、AI 装备区评估等官方 FAQ 场景。
+- **快照/恢复变形测试**（`--verify` 内置）：`Game::runLoop()` 在每次完整回合边界调用可选 `turnBoundaryHook`；测试在第 1/2/3 个回合边界保存快照并中断，再用 `Game(0).loadSnapshot()` 恢复到全新对象、`runLoop()` 续跑，断言**中断前缀 + 续跑输出 == 不中断整局输出（逐字节）**、快照 round-trip 稳定、恢复后通过不变量校验。覆盖全部 5 种模式（1v1 / 无限火力 / 2v2 / 5 人身份局 / 8 人身份局），含虚拟【乐不思蜀】、明牌记忆牌主指针、横置/装备/账本等状态；损坏快照（乱码/未来版本/截断/重复 uid）必须被 `loadSnapshot` 拒绝。
+- **规则场景矩阵**：`--verify` 覆盖火攻自攻、集智无懈、洛神判定+鬼才改判、制衡白银狮子、急救红装备、奇袭/国色装备转化、武圣装备区红牌（主动/响应/借刀、朱雀扇本体不计武器效果）、流离弃武器后的攻击范围、铁索+藤甲传导、刚烈/反馈对自伤的防递归守卫、AI 装备区评估、方天画戟最后手牌多目标等官方 FAQ 场景。
 - **输入录制 / 回放 / 自动缩小**：`ScriptedInput` 记录每条动作（菜单选择 / 原始命令词）；`ReplayInput` 可按动作序列重放同一局（`--verify` 断言回放与原始运行逐字节一致）。`script` 策略失败时自动用经典 **delta-debug（ddmin）** 把录制输入缩到 1-minimal，失败制品额外输出 `input.txt`（原始）与 `input_min.txt`（最小复现）并在报告中给出动作数；`shrinkActions` 有合成谓词单测。
 
 - **AI 装备区评估**：`aiEquippedCardKeepValue()` 统一评估装备槽价值——制衡会换掉“手牌有更强同槽装备”的旧武器/旧防具与受伤时的【白银狮子】；奇袭在黑色手牌没有更划算选择时会用装备区黑牌当【过河拆桥】；国色优先用方块手牌，没有时回退到方块装备。
+- **身份局场景**：5 人/8 人身份分布与主公体力上限 +1、身份同/敌方判定、四种胜负口径、多人【南蛮入侵】【桃园结义】、方天画戟最后手牌额外目标、5/8 人多种子完整 AI 结算，均已纳入 `--verify`。
 
 ## 武将池与选将（标将池随机 5 选 1）
 
@@ -162,13 +208,14 @@ ctest --test-dir build --output-on-failure
 - **貂蝉【离间】**：出牌阶段限一次，弃置一张牌并选择两名男性角色，令其中一名视为对另一名使用【决斗】（无伤害来源牌、不经过【无懈可击】；【无双】需两张杀、【裸衣】+1 伤害等正常结算；目标不能为空城诸葛亮）。实现 `useLijianSkill` + `duelLoop`（决斗公共结算函数，【离间】与【决斗】共用）。AI 仅在 2v2 有两名敌方男性时发动，选其中手牌最少者为目标、另一名为决斗使用者，弃牌代价 >70 且非残血时跳过；玩家快捷键 `l`，先选弃牌，再选甲（决斗使用者）、乙（目标）。
 - **貂蝉【闭月】**：结束阶段结束时，你可以摸一张牌。实现 `GeneralDiaoChan::onEndPhase`（在 `discardPhase` 之后调用）；AI 必发动，玩家确认。**对手 AI**：敌方男性且场上存在貂蝉时【杀】保留价值 +5（防【离间】被迫内耗）。
 
-## 主公 / 身份 / 拼点（为身份局铺路）
+## 主公 / 身份 / 拼点（身份局已可玩）
 
-- **身份枚举**：`Player::identity`（`ID_NONE / ID_LORD 主公 / ID_LOYALIST 忠臣 / ID_REBEL 反贼 / ID_RENEGADE 内奸`）与 `identityName()`；`Game::assignIdentities(playerCount, lordSeat)` 按人数（2/3/4/5/8 人）分配并洗牌；1v1/2v2 保持 `ID_NONE`，不分配身份、`identityWinner()` 返回 0，原有胜负判定不变。
+- **身份枚举**：`Player::identity`（`ID_NONE / ID_LORD 主公 / ID_LOYALIST 忠臣 / ID_REBEL 反贼 / ID_RENEGADE 内奸`）与 `identityName()`；`Game::assignIdentities(playerCount, lordSeat)` 按人数（2/3/4/5/8 人）分配并洗牌；5/8 人身份局由 `ModeIdentity` 启用并分配身份，1v1/2v2 保持 `ID_NONE`，不分配身份、`identityWinner()` 返回 0，原有胜负判定不变。
 - **主公**：`Game::setLord(p)`：体力上限 +1 并回复 1 点（`setGeneral` 内按 `isLord` 计入上限，避免换将丢失）、`identity=ID_LORD`（重复设置会先清理旧主公）；`Game::lordPlayer` 记录当前主公。
 - **主公技**：`hasJijiangActive / hasHujiaActive / hasJiuyuanActive`（本人拥有，或袁术【伪帝】且当前主公为对应武将时视为拥有）；【激将】见刘备条，【护驾】在【闪】响应失败后询问魏势力（faction 1）其他存活角色，【救援】在吴势力（faction 3）其他角色对主公孙权的濒死救援中额外 +1 体力（`rescueHealAmount`）。`Game::askFactionCard` 按座次询问同势力角色：AI 仅同队才响应，玩家可选择打出的实体牌。
-- **身份胜负**：`identityWinner()` 按官方口径：主公存活且无反贼/内奸存活 → 主忠胜；主公阵亡且仅剩内奸 1 名存活 → 内奸胜；否则反贼胜。
+- **身份胜负**：`identityWinner()` 按官方口径：全员阵亡 → 平局；主公存活且无反贼/内奸存活 → 主忠胜；主公阵亡且仅剩内奸 1 名存活 → 内奸胜；主公阵亡其余情况 → 反贼胜。
 - **拼点**：`Game::pindian(initiator, target)` 双方各以一张手牌拼点（点数大者赢，点数相同发起者输，拼点牌均进弃牌堆，不能拒绝，无手牌不能成为目标）；AI 用 `aiPickPindianCard`（第一轮保留 `aiKeepValue>=75` 的保命牌取点数最大，之后全体取最大），玩家自选（不能取消）。标准版 26 将暂无武将直接使用拼点，接口为后续军争/太史慈等铺路。
+- **可玩身份局（5 人 / 8 人）**：`ModeIdentity` 提供军争 160 张牌堆（含坐骑）、每人开局 4 张、身份隐藏（只公开主公，结算面板揭示）、按身份阵营的多人结算（AOE/桃园/五谷/铁索/借刀/濒死求援/AI 目标评分）以及主公阵亡后立即结束当前出牌阶段/回合。当前 AI 使用完整身份信息决策（离线简化），玩家界面仍只公开主公。
 - **1v1 / 2v2 适配**：身份与主公机制在 1v1/2v2 下默认关闭（`assignIdentities` 不被调用，`lordPlayer==NULL`），不影响既有模式与测试。
 
 ## 工程约定

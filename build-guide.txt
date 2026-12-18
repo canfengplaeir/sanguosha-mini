@@ -104,3 +104,5 @@
 - 仓库地址：https://github.com/canfengplaeir/sanguosha-mini ；贡献规范见 CONTRIBUTING.md。
 
 - 逻辑完善：新增 5 人 / 8 人身份局模式（ModeIdentity，军争 160 张牌堆、身份分配/主公+1体力上限、隐藏身份与结算揭示、身份胜负四口径、多人 AOE/桃园/五谷/铁索/借刀/救援与 AI 阵营适配）；实现【方天画戟】最后手牌【杀】额外指定至多 2 名目标；selftest --verify 扩展到五种模式（382 项），fuzz --mode all 覆盖 5 种模式。
+
+- 发布自动化（v1.2.3）：根目录 VERSION 记录当前版本；README 增加按版本号的「更新日志」；GitHub Actions 在 Linux/macOS/Windows 构建与测试全部通过后，自动打包三平台产物（sgs/sgs_selftest/smoke_test 与文档）并发布/更新 GitHub Release（标签 vVERSION，说明取自 README 更新日志，脚本 scripts/release_notes.py）。

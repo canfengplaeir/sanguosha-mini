@@ -37,7 +37,8 @@ cmake --build build-asan --parallel && ctest --test-dir build-asan --output-on-f
 | `tests/smoke_test.cpp` | 冒烟回归（不变量、牌堆守恒、核心规则） |
 | `tests/selftest.cpp` | 自检程序 `sgs_selftest`（verify / fuzz / replay） |
 | `.github/workflows/ci.yml` | 多平台 CI |
-| `README.md`、`build-guide.txt` | 使用说明与构建说明 |
+| `README.md`、`build-guide.txt` | 使用说明、更新日志与构建说明 |
+| `VERSION`、`scripts/release_notes.py` | 当前版本号与 Release 说明提取脚本（CI 发布任务使用） |
 
 新增文件请放到对应职责目录，不要继续把新逻辑堆进单个大文件。规则层改动优先走既有统一入口：
 
@@ -126,7 +127,24 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
 - 新增/修改规则时，同一个提交内补齐对应测试或自检场景；
 - 大功能可以拆成多个提交（如：`refactor` 铺垫入口 → `feat` 接入规则 → `test` 补场景）。
 
-## 4. 分支与 PR 流程
+## 4. 版本号与更新日志（每次更新必做）
+
+每次包含功能、修复、规则口径、构建或文档实质改动的更新（含合并到 `main` 的 PR），必须同时完成：
+
+1. **递增版本号**：修改仓库根目录 `VERSION`（语义化版本 `MAJOR.MINOR.PATCH`）：
+   - 新增可感知功能 / 模式 / 武将 / 自检能力 → 升 `MINOR`（如 `1.2.3` → `1.3.0`）；
+   - Bug / 规则口径 / 内部重构 / 构建与文档修正 → 升 `PATCH`（如 `1.2.3` → `1.2.4`）；
+   - 不兼容变更 → 升 `MAJOR`，并在提交 footer 写 `BREAKING CHANGE: <说明>`。
+2. **在 README 写更新日志**：在 `README.md` 的「更新日志」章节顶部新增 `### vX.Y.Z（YYYY-MM-DD）` 条目，按「新增 / 修复 / 改进 / 测试」写清变更；修复类注明问题原因与官方规则依据。
+3. **同批提交**：`VERSION` 与 `README.md` 更新日志必须和该次更新的代码/测试在同一个 PR（或同一组提交）中，不得事后补记。
+4. **自动发布**：推送到 `main`（或推送 `v*` 标签）且 CI 的 Linux（GCC/Clang + ASan/UBSan）、macOS、Windows MinGW 构建与全部测试通过后，`.github/workflows/ci.yml` 的 `release` 任务会自动：
+   - 读取 `VERSION` 得到标签 `vX.Y.Z`（推送 `v*` 标签时使用该标签）；
+   - 用 `scripts/release_notes.py` 从 README 更新日志提取对应版本说明作为 Release 正文；
+   - 打包并上传三平台构建产物到 GitHub Release（Windows x64 zip、Linux x86_64 tar.gz、macOS tar.gz）；
+   - 若同名 Release 已存在，则覆盖更新产物与说明（`gh release upload --clobber`）。
+5. **本地自检**：`python3 scripts/release_notes.py 1.2.3` 应能输出对应版本说明（不写 `VERSION` 时重复推送 `main` 只会刷新同一版本产物，不会自动升版）。
+
+## 5. 分支与 PR 流程
 
 1. Fork 仓库并基于 `main` 创建分支，分支名建议：
    - `feat/<简短描述>`、`fix/<简短描述>`、`docs/<简短描述>`、`refactor/<简短描述>`、`test/<简短描述>`、`chore/<简短描述>`；
@@ -136,7 +154,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
 5. 填写 PR 模板（动机、改动、验证命令、影响面）；规则类改动必须附官方依据；
 6. 维护者 Review 通过且 CI 全绿后合并（推荐 **Squash and merge**，squash 后的提交信息保持规范）。
 
-## 5. PR 检查清单
+## 6. PR 检查清单
 
 - [ ] `make test` 通过（或 `ctest` 4 项全过），且 `sgs_selftest --verify` 无失败；
 - [ ] 编译零错误、尽量零警告（`-Wall -Wextra -Wshadow`）；
@@ -147,9 +165,11 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
 - [ ] 不引入越界访问/空指针风险：新增取牌、下标访问、索引循环前先做边界校验；
 - [ ] 不提交构建产物（`build/`、`build-cmake/`、`*.exe`、`*.o`、`failures/` 等已在 `.gitignore`）；
 - [ ] 源码与文档保持 **UTF-8** 编码，换行统一 LF；
-- [ ] 公共接口变更需同步更新 `README.md` / `build-guide.txt` 中的相关说明。
+- [ ] 公共接口变更需同步更新 `README.md` / `build-guide.txt` 中的相关说明；
+- [ ] 已递增根目录 `VERSION`，并在 `README.md`「更新日志」顶部新增对应 `### vX.Y.Z（日期）` 条目，且 `python3 scripts/release_notes.py <version>` 输出正确；
+- [ ] 确认 CI 全绿后 Release 任务能自动产出三平台产物（首次发布或修改工作流时检查 Actions 日志与 Release 页面）。
 
-## 6. 代码风格约定
+## 7. 代码风格约定
 
 - 语言标准：C++17，优先标准库；规则内核不引入第三方依赖；
 - 编码：UTF-8（不带 BOM），LF 换行；中文日志使用全角标点与既有风格保持一致；
@@ -159,7 +179,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
 - 错误与边界：可预期的非法输入（越界下标、空指针、无效编号）要校验并给出提示，不允许未定义行为；
 - 确定性：不要依赖 `unordered_map` 遍历顺序、全局可变状态或时间相关种子（测试/回放必须显式 seed）。
 
-## 7. 新增内容放置指南
+## 8. 新增内容放置指南
 
 - **新卡牌**：在 `src/card.h` 的 `CardType` 与牌表 / `cardNameOf` / 分类函数中登记；结算逻辑放 `src/game_cards.cpp` 并通过 `consumeHandCard` 统一入口；同时在 `tests/selftest.cpp` 添加场景。
 - **新武将**：继承 `StandardGeneral`（进入标将池）或 `General`，实现技能钩子；按现状可在 `general.h` 声明类、在 `general.cpp` 实现技能；自检需覆盖主动技能与 AI 判断。
@@ -167,7 +187,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
 - **新自检场景**：加到 `tests/selftest.cpp` 的 `runVerify()`；需要中断/恢复用 `turnBoundaryHook`；发现回归时在 commit message 中附复现 seed 与命令。
 - **规则依据**：以游卡官方规则集 / 官方 FAQ / 武将页为准；若不同版本口径有差异，在代码注释与 `README.md`「官方规则核对记录」中写明采用的口径。
 
-## 8. 行为准则
+## 9. 行为准则
 
 - 尊重其他贡献者，技术讨论对事不对人；
 - 不要提交他人未授权的素材或与项目无关的大文件；

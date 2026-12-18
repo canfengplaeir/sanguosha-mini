@@ -2,8 +2,13 @@ name: CI
 
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   linux:
@@ -14,25 +19,59 @@ jobs:
         compiler: [gcc, clang]
     steps:
       - uses: actions/checkout@v4
-      - name: Configure
+      - name: Configure (sanitizers)
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSGS_SANITIZE=ON
           -DCMAKE_CXX_COMPILER=${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }}
-      - name: Build
+      - name: Build (sanitizers)
         run: cmake --build build --parallel
-      - name: Test
+      - name: Test (sanitizers)
         run: ctest --test-dir build --output-on-failure
+      - name: Configure release
+        if: matrix.compiler == 'gcc'
+        run: cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+      - name: Build release
+        if: matrix.compiler == 'gcc'
+        run: cmake --build build-release --parallel
+      - name: Test release
+        if: matrix.compiler == 'gcc'
+        run: ctest --test-dir build-release --output-on-failure
+      - name: Package (Linux x86_64)
+        if: matrix.compiler == 'gcc'
+        run: |
+          mkdir -p dist
+          tar -czf dist/sanguosha-mini-linux-x86_64.tar.gz \
+            -C build-release sgs sgs_selftest smoke_test README.md build-guide.txt CONTRIBUTING.md
+      - name: Upload artifact (Linux x86_64)
+        if: matrix.compiler == 'gcc'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanguosha-mini-linux-x86_64
+          path: dist/sanguosha-mini-linux-x86_64.tar.gz
+          if-no-files-found: error
 
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build --parallel
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Package (macOS)
+        run: |
+          mkdir -p dist
+          ARCH="$(uname -m)"
+          tar -czf "dist/sanguosha-mini-macos-${ARCH}.tar.gz" \
+            -C build sgs sgs_selftest smoke_test README.md build-guide.txt CONTRIBUTING.md
+      - name: Upload artifact (macOS)
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanguosha-mini-macos
+          path: dist/sanguosha-mini-macos-*.tar.gz
+          if-no-files-found: error
 
   windows-mingw:
     runs-on: windows-latest
@@ -49,9 +88,67 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
+            zip
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Package (Windows x64)
+        run: |
+          mkdir -p dist
+          zip -r dist/sanguosha-mini-windows-x64.zip \
+            build/sgs.exe build/sgs_selftest.exe build/smoke_test.exe \
+            README.md build-guide.txt CONTRIBUTING.md
+      - name: Upload artifact (Windows x64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanguosha-mini-windows-x64
+          path: dist/sanguosha-mini-windows-x64.zip
+          if-no-files-found: error
+
+  release:
+    name: 发布 GitHub Release
+    needs: [linux, macos, windows-mingw]
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(tr -d '\r\n' < VERSION)"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Release tag: ${TAG} (version ${VERSION})"
+      - name: Generate release notes from README changelog
+        run: python3 scripts/release_notes.py "${{ steps.meta.outputs.version }}" README.md dist/release-notes.md
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          ls -lh dist
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/sanguosha-mini-* --clobber
+            gh release edit "$TAG" --title "三国杀·极简版 ${TAG}" --notes-file dist/release-notes.md
+          else
+            gh release create "$TAG" dist/sanguosha-mini-* \
+              --title "三国杀·极简版 ${TAG}" \
+              --notes-file dist/release-notes.md
+          fi
