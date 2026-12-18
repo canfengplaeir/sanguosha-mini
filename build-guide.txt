@@ -108,3 +108,4 @@
 - 发布自动化（v1.2.3 / v1.2.4 打包修正）：根目录 VERSION 记录当前版本；README 增加按版本号的「更新日志」；GitHub Actions 在 Linux/macOS/Windows 构建与测试全部通过后，自动打包三平台产物（sgs/sgs_selftest/smoke_test 与文档）并发布/更新 GitHub Release（标签 vVERSION，说明取自 README 更新日志，脚本 scripts/release_notes.py）。
 
 - v1.2.5：补齐标准版最后一名武将周瑜（【英姿】摸牌阶段额外摸一张牌；【反间】令其他角色选花色并获得展示你的一张手牌，花色不吻合造成 1 点伤害；AI 目标选多数花色、周瑜 AI 给异色低价值牌）；新增 Player::fanjianUsed，SGS_SNAPSHOT 升至 2（保留反间状态与明牌展示记忆）；selftest --verify 扩展到 422 项。
+- v1.2.5 发布稳健性：release 以 Linux+Windows 成功为准（macOS 排队取消不阻塞），macOS 成功后由 attach-macos 补传其产物。

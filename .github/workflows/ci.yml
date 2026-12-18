@@ -118,9 +118,14 @@ jobs:
   release:
     name: 发布 GitHub Release
     needs: [linux, macos, windows-mingw]
+    # 以 Linux + Windows 构建测试通过为准：macOS runner 偶发长时间排队被取消时，
+    # 不阻塞 Windows/Linux 产物发布；macOS 成功后由 attach-macos 补传其产物。
     if: >-
+      always() &&
       github.event_name != 'pull_request' &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) &&
+      needs.linux.result == 'success' &&
+      needs.windows-mingw.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -159,3 +164,40 @@ jobs:
               --title "三国杀·极简版 ${TAG}" \
               --notes-file dist/release-notes.md
           fi
+
+  attach-macos:
+    name: 追加 macOS 产物到 Release
+    needs: [macos, release]
+    if: >-
+      always() &&
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) &&
+      needs.macos.result == 'success' &&
+      needs.release.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: sanguosha-mini-macos
+          path: dist
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(tr -d '\r\n' < VERSION)"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "macOS artifact for ${TAG}:"
+      - name: Upload macOS artifact to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          ls -lh dist
+          gh release upload "$TAG" dist/sanguosha-mini-macos-* --clobber
