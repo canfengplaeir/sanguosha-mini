@@ -102,3 +102,5 @@
 
 - 自检增强：ScriptedInput 录制动作 + ReplayInput 回放；script 策略失败自动 delta-debug（ddmin）缩小输入（失败制品增加 input.txt / input_min.txt）；新增刚烈/反馈自伤守卫、AI 装备区评估（制衡换弱装备、奇袭黑装备、国色方块装备）回归场景（--verify 263 项）。
 - 仓库地址：https://github.com/canfengplaeir/sanguosha-mini ；贡献规范见 CONTRIBUTING.md。
+
+- 逻辑完善：新增 5 人 / 8 人身份局模式（ModeIdentity，军争 160 张牌堆、身份分配/主公+1体力上限、隐藏身份与结算揭示、身份胜负四口径、多人 AOE/桃园/五谷/铁索/借刀/救援与 AI 阵营适配）；实现【方天画戟】最后手牌【杀】额外指定至多 2 名目标；selftest --verify 扩展到五种模式（382 项），fuzz --mode all 覆盖 5 种模式。
