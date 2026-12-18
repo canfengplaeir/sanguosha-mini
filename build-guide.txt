@@ -99,3 +99,6 @@
 
 - 快照/恢复：新增 src/snapshot.cpp（Game::saveSnapshot / loadSnapshot，版本化文本、parse-don't-validate、加载即不变量校验）；Game::run() 拆出可续跑的 runLoop() 与 turnBoundaryHook；selftest --verify 增加三模式回合边界快照→恢复→续跑逐字节等价变形测试、复杂状态快照（国色虚拟牌/明牌记忆/横置）与损坏快照拒绝测试。
 - 官方规则补齐：武圣可用装备区红色牌当【杀】（主动/响应/借刀/AI 兜底，弃置武器本身时不计其范围与效果）；流离弃置武器时按弃置后攻击范围计算目标；虚拟牌牌名同步修复。
+
+- 自检增强：ScriptedInput 录制动作 + ReplayInput 回放；script 策略失败自动 delta-debug（ddmin）缩小输入（失败制品增加 input.txt / input_min.txt）；新增刚烈/反馈自伤守卫、AI 装备区评估（制衡换弱装备、奇袭黑装备、国色方块装备）回归场景（--verify 263 项）。
+- 仓库地址：https://github.com/canfengplaeir/sanguosha-mini ；贡献规范见 CONTRIBUTING.md。
