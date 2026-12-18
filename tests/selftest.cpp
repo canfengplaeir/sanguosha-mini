@@ -467,6 +467,66 @@ std::string corruptSnapshotDuplicateUid(const std::string& snap) {
     return out;
 }
 
+// 把快照中第一条 pattr 行的 hp 字段改成指定值（构造解析通过但违反体力不变量的损坏快照）
+std::string corruptSnapshotFirstPlayerHp(const std::string& snap, int badHp) {
+    std::vector<std::string> lines;
+    std::string cur;
+    for (size_t i = 0; i < snap.size(); ++i) {
+        if (snap[i] == '\n') { lines.push_back(cur); cur.clear(); }
+        else cur += snap[i];
+    }
+    if (!cur.empty()) lines.push_back(cur);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::istringstream is(lines[i]);
+        std::string kw;
+        if (!(is >> kw) || kw != "pattr") continue;
+        int gi = 0, ai = 0, hp = 0, maxHp = 0, seat = 0, team = 0, distMod = 0, defDistMod = 0;
+        if (!(is >> gi >> ai >> hp >> maxHp >> seat >> team >> distMod >> defDistMod)) continue;
+        std::ostringstream os;
+        os << "pattr " << gi << ' ' << ai << ' ' << badHp << ' ' << maxHp << ' '
+           << seat << ' ' << team << ' ' << distMod << ' ' << defDistMod;
+        lines[i] = os.str();
+        break;
+    }
+    std::string out;
+    for (size_t i = 0; i < lines.size(); ++i) { out += lines[i]; out += '\n'; }
+    return out;
+}
+
+// 修改快照 g 行的牌堆配置位（wm），构造“牌堆配置与牌张数不一致”的损坏快照
+std::string corruptSnapshotDeckFlag(const std::string& snap, bool withMounts) {
+    std::vector<std::string> lines;
+    std::string cur;
+    for (size_t i = 0; i < snap.size(); ++i) {
+        if (snap[i] == '\n') { lines.push_back(cur); cur.clear(); }
+        else cur += snap[i];
+    }
+    if (!cur.empty()) lines.push_back(cur);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::istringstream is(lines[i]);
+        std::string kw;
+        if (!(is >> kw) || kw != "g") continue;
+        int turnNo = 0, loopIdx = 0, loopRounds = 0, sd = 0, sp = 0, cl = 0, tm = 0, wm = 0;
+        int fa = 0, mp = 0, forcedPickIdx = 0, nextCardUid = 0, modeIdx = 0, hd = 0;
+        int turnSeat = 0, damageSeat = 0, lordSeat = 0;
+        if (!(is >> turnNo >> loopIdx >> loopRounds >> sd >> sp >> cl >> tm >> wm >> fa >> mp
+                 >> forcedPickIdx >> nextCardUid >> modeIdx >> hd >> turnSeat >> damageSeat >> lordSeat))
+            continue;
+        wm = withMounts ? 1 : 0;
+        std::ostringstream os;
+        os << "g " << turnNo << ' ' << loopIdx << ' ' << loopRounds << ' '
+           << sd << ' ' << sp << ' ' << cl << ' ' << tm << ' '
+           << wm << ' ' << fa << ' ' << mp << ' '
+           << forcedPickIdx << ' ' << nextCardUid << ' ' << modeIdx << ' ' << hd << ' '
+           << turnSeat << ' ' << damageSeat << ' ' << lordSeat;
+        lines[i] = os.str();
+        break;
+    }
+    std::string out;
+    for (size_t i = 0; i < lines.size(); ++i) { out += lines[i]; out += '\n'; }
+    return out;
+}
+
 template <typename Pred>
 Card takeCardMatching(Game& g, Pred pred) {
     for (std::vector<Card>::iterator it = g.drawPile.begin(); it != g.drawPile.end(); ++it) {
@@ -837,6 +897,69 @@ int runVerify() {
         vr.check(!gd.loadSnapshot(dup, &derr), "snapshot rejects duplicate card uid");
         vr.check(derr.find("duplicate card uid") != std::string::npos,
                  "duplicate uid error reported: " + derr);
+    }
+    // 2e) P0-1 回归：不同牌堆配置（153 / 160）的 Game 并存时，牌数统计与不变量互不干扰
+    {
+        Game a(0x1530), b(0x1600);
+        a.initDeck(false);
+        b.initDeck(true);
+        string aerr, berr;
+        vr.check(a.validateInvariants(&aerr), "P0-1: 153-deck game invariants with coexisting 160-deck game: " + aerr);
+        vr.check(b.validateInvariants(&berr), "P0-1: 160-deck game invariants with coexisting 153-deck game: " + berr);
+        vr.check(a.cardNumTotal == 153 && b.cardNumTotal == 160, "P0-1: per-instance deck totals isolated");
+        vr.check(a.cardNum[CARD_CHITU] == 0 && b.cardNum[CARD_CHITU] == 1,
+                 "P0-1: per-instance mount counts isolated");
+        int poolA[CARD_TYPE_COUNT], poolB[CARD_TYPE_COUNT];
+        int totalA = 0, totalB = 0;
+        buildUnknownPoolAll(a.p1, a.seatOrder, a.discardPile, a.cardNum, poolA, totalA);
+        buildUnknownPoolAll(b.p1, b.seatOrder, b.discardPile, b.cardNum, poolB, totalB);
+        vr.check(totalA == 153 && totalB == 160, "P0-1: AI unknown pool uses each instance's deck counts");
+        // 反向初始化顺序：先 160 后 153
+        Game c(0x1601), d(0x1531);
+        c.initDeck(true);
+        d.initDeck(false);
+        string cerr, derr;
+        vr.check(c.validateInvariants(&cerr), "P0-1: reverse-order 160-deck game invariants: " + cerr);
+        vr.check(d.validateInvariants(&derr), "P0-1: reverse-order 153-deck game invariants: " + derr);
+        vr.check(c.cardNumTotal == 160 && d.cardNumTotal == 153, "P0-1: reverse-order deck totals isolated");
+    }
+    // 2f) P0-2 回归：loadSnapshot 失败时目标 Game 逐字节不变（含 turnBoundaryHook）
+    {
+        Game target(0x5A7);
+        target.initDeck(false);
+        string before = target.saveSnapshot();
+        bool hookCalled = false;
+        target.turnBoundaryHook = [&](Game&) { hookCalled = true; };
+        auto expectRejected = [&](const string& bad, const string& label) {
+            string err;
+            bool loaded = target.loadSnapshot(bad, &err);
+            vr.check(!loaded, "P0-2: rejects " + label);
+            vr.check(!err.empty(), "P0-2: error reported for " + label);
+            string ierr;
+            vr.check(target.validateInvariants(&ierr), "P0-2: target invariants intact after " + label + ": " + ierr);
+            vr.check(target.saveSnapshot() == before, "P0-2: target snapshot byte-identical after " + label);
+            vr.check((bool)target.turnBoundaryHook, "P0-2: target turnBoundaryHook intact after " + label);
+        };
+        expectRejected(corruptSnapshotDuplicateUid(before), "duplicate uid");
+        expectRejected(before.substr(0, before.size() / 2), "truncated text");
+        expectRejected(corruptSnapshotFirstPlayerHp(before, 999), "invalid hp state");
+        Game other160(0x160);
+        other160.initDeck(true);
+        string snap160 = other160.saveSnapshot();
+        expectRejected(corruptSnapshotDuplicateUid(snap160), "duplicate uid from 160-deck snapshot");
+        expectRejected(corruptSnapshotDeckFlag(snap160, false), "160-card snapshot with 153-deck flag");
+        vr.check(!hookCalled, "P0-2: failed loads never invoke target hook");
+        target.turnBoundaryHook(target);
+        vr.check(hookCalled, "P0-2: original turnBoundaryHook still callable after failed loads");
+        // 合法 160 张快照：成功提交，实例牌堆计数随快照更新，旧钩子被清空
+        string err;
+        vr.check(target.loadSnapshot(snap160, &err), "P0-2: valid 160-deck snapshot loads into 153-deck target: " + err);
+        vr.check(target.saveSnapshot() == snap160, "P0-2: loaded target round-trips 160-deck snapshot");
+        vr.check(target.cardNumTotal == 160 && target.cardNum[CARD_CHITU] == 1,
+                 "P0-2: loaded snapshot commits per-instance deck counts");
+        vr.check(!target.turnBoundaryHook, "P0-2: successful load clears stale turnBoundaryHook");
+        string ierr;
+        vr.check(target.validateInvariants(&ierr), "P0-2: loaded target passes invariants: " + ierr);
     }
     { // 【武圣】可用装备区里的红色牌当【杀】（使用/打出/借刀）；用掉武器本身时不计武器范围与效果
         Game g(0x509);

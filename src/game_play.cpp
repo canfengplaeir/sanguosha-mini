@@ -275,26 +275,26 @@ cout << "║   【借刀杀人】目标须装备武器，且其攻击范围内�
 cout << "║ ● 当前牌堆（" << (withMounts ? "军争官方 160 张，含 7 张坐骑" : "军争官方 153 张，坐骑除外") << "）" << endl;
 {
 ostringstream os;
-os << "║   基本牌: 杀 " << CARD_NUM[CARD_SHA] << "（含火杀/雷杀）、闪 " << CARD_NUM[CARD_SHAN]
-<< "、桃 " << CARD_NUM[CARD_TAO] << "、酒 " << CARD_NUM[CARD_JIU];
+os << "║   基本牌: 杀 " << cardNum[CARD_SHA] << "（含火杀/雷杀）、闪 " << cardNum[CARD_SHAN]
+<< "、桃 " << cardNum[CARD_TAO] << "、酒 " << cardNum[CARD_JIU];
 cout << os.str() << endl;
 }
-cout << "║   锦囊牌: 决斗 " << CARD_NUM[CARD_JU_DUEL] << " · 无中生有 " << CARD_NUM[CARD_WUZHONGSHENGYOU]
-<< " · 过河拆桥 " << CARD_NUM[CARD_GUOHECHAIQIAO] << " · 顺手牵羊 " << CARD_NUM[CARD_SHUNSHOU]
-<< " · 万箭齐发 " << CARD_NUM[CARD_WANJIANQIFA] << endl;
-cout << "║           南蛮入侵 " << CARD_NUM[CARD_NANMANRUQIN] << " · 无懈可击 " << CARD_NUM[CARD_WUXIE]
-<< " · 乐不思蜀 " << CARD_NUM[CARD_LEBUSISHU] << " · 兵粮寸断 " << CARD_NUM[CARD_BINGLIANGCUNDUAN]
-<< " · 闪电 " << CARD_NUM[CARD_SHANDIAN] << endl;
-cout << "║           桃园结义 " << CARD_NUM[CARD_TAOYUAN] << " · 五谷丰登 " << CARD_NUM[CARD_WUGU]
-<< " · 借刀杀人 " << CARD_NUM[CARD_JIEDAO] << " · 火攻 " << CARD_NUM[CARD_HUOGONG]
-<< " · 铁索连环 " << CARD_NUM[CARD_TIESUO] << endl;
-cout << "║   装备牌: 武器 " << (CARD_NUM[CARD_ZHUGE_LIANNU] + CARD_NUM[CARD_GUANSHI_FU] + CARD_NUM[CARD_QINGLONG_DAO]
-+ CARD_NUM[CARD_ZHANGBA_MAO] + CARD_NUM[CARD_HANBING_JIAN] + CARD_NUM[CARD_GUDING_DAO]
-+ CARD_NUM[CARD_CIXIONG] + CARD_NUM[CARD_QINGGANG] + CARD_NUM[CARD_FANGTIAN]
-+ CARD_NUM[CARD_QILIN] + CARD_NUM[CARD_ZHUQUE])
-<< " · 防具 " << (CARD_NUM[CARD_BAGUA_ZHEN] + CARD_NUM[CARD_RENWANG_DUN] + CARD_NUM[CARD_BAIYIN_SHI] + CARD_NUM[CARD_TENGJIA]);
-if (withMounts) cout << " · 坐骑 " << (CARD_NUM[CARD_CHITU] + CARD_NUM[CARD_DAWAN] + CARD_NUM[CARD_ZIXING]
-+ CARD_NUM[CARD_JUEYING] + CARD_NUM[CARD_DILU] + CARD_NUM[CARD_ZHUAHUANG] + CARD_NUM[CARD_HUALIU]);
+cout << "║   锦囊牌: 决斗 " << cardNum[CARD_JU_DUEL] << " · 无中生有 " << cardNum[CARD_WUZHONGSHENGYOU]
+<< " · 过河拆桥 " << cardNum[CARD_GUOHECHAIQIAO] << " · 顺手牵羊 " << cardNum[CARD_SHUNSHOU]
+<< " · 万箭齐发 " << cardNum[CARD_WANJIANQIFA] << endl;
+cout << "║           南蛮入侵 " << cardNum[CARD_NANMANRUQIN] << " · 无懈可击 " << cardNum[CARD_WUXIE]
+<< " · 乐不思蜀 " << cardNum[CARD_LEBUSISHU] << " · 兵粮寸断 " << cardNum[CARD_BINGLIANGCUNDUAN]
+<< " · 闪电 " << cardNum[CARD_SHANDIAN] << endl;
+cout << "║           桃园结义 " << cardNum[CARD_TAOYUAN] << " · 五谷丰登 " << cardNum[CARD_WUGU]
+<< " · 借刀杀人 " << cardNum[CARD_JIEDAO] << " · 火攻 " << cardNum[CARD_HUOGONG]
+<< " · 铁索连环 " << cardNum[CARD_TIESUO] << endl;
+cout << "║   装备牌: 武器 " << (cardNum[CARD_ZHUGE_LIANNU] + cardNum[CARD_GUANSHI_FU] + cardNum[CARD_QINGLONG_DAO]
++ cardNum[CARD_ZHANGBA_MAO] + cardNum[CARD_HANBING_JIAN] + cardNum[CARD_GUDING_DAO]
++ cardNum[CARD_CIXIONG] + cardNum[CARD_QINGGANG] + cardNum[CARD_FANGTIAN]
++ cardNum[CARD_QILIN] + cardNum[CARD_ZHUQUE])
+<< " · 防具 " << (cardNum[CARD_BAGUA_ZHEN] + cardNum[CARD_RENWANG_DUN] + cardNum[CARD_BAIYIN_SHI] + cardNum[CARD_TENGJIA]);
+if (withMounts) cout << " · 坐骑 " << (cardNum[CARD_CHITU] + cardNum[CARD_DAWAN] + cardNum[CARD_ZIXING]
++ cardNum[CARD_JUEYING] + cardNum[CARD_DILU] + cardNum[CARD_ZHUAHUANG] + cardNum[CARD_HUALIU]);
 cout << endl;
 if (withMounts)
 cout << "║           进攻马(-1): 赤兔/大宛/紫骍 · 防御马(+1): 绝影/的卢/爪黄飞电/骅骝" << endl;

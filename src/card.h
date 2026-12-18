@@ -107,26 +107,21 @@ inline const DeckEntry MOUNT_DECK[] = {
     {CARD_HUALIU, SUIT_DIAMOND, 13, ELEM_NONE}
 };
 inline const int MOUNT_DECK_SIZE = (int)(sizeof(MOUNT_DECK) / sizeof(MOUNT_DECK[0]));
-// 当前牌堆是否含坐骑（由 initCardCounts 设定，AI 计牌与牌堆构建共用）
-inline bool g_deckWithMounts = false;
-// 各牌型张数（由官方牌表统计得出，运行时初始化）
-inline int CARD_NUM[CARD_TYPE_COUNT];
-inline int CARD_NUM_TOTAL = 0;
-inline void initCardCounts(bool withMounts = false) {
-g_deckWithMounts = withMounts;
-for (int i = 0; i < CARD_TYPE_COUNT; ++i) CARD_NUM[i] = 0;
-for (int i = 0; i < DECK_SIZE; ++i) CARD_NUM[(int)DECK[i].type]++;
-CARD_NUM_TOTAL = DECK_SIZE;
+// 纯计算：按官方牌表统计各牌型张数与总张数（不读写任何全局状态；由 Game 写入实例字段）
+inline void computeCardCounts(bool withMounts, int outNum[CARD_TYPE_COUNT], int &outTotal) {
+for (int i = 0; i < CARD_TYPE_COUNT; ++i) outNum[i] = 0;
+for (int i = 0; i < DECK_SIZE; ++i) outNum[(int)DECK[i].type]++;
+outTotal = DECK_SIZE;
 if (withMounts) {
-for (int i = 0; i < MOUNT_DECK_SIZE; ++i) CARD_NUM[(int)MOUNT_DECK[i].type]++;
-CARD_NUM_TOTAL += MOUNT_DECK_SIZE;
+for (int i = 0; i < MOUNT_DECK_SIZE; ++i) outNum[(int)MOUNT_DECK[i].type]++;
+outTotal += MOUNT_DECK_SIZE;
 }
 }
-// 当前牌堆中红色牌的总数（AI 估算【武圣】转化用）
-inline int deckRedCount() {
+// 当前牌堆中红色牌的总数（AI 估算【武圣】/【倾国】转化用；按牌表花色统计，无全局状态）
+inline int deckRedCount(bool withMounts = false) {
 int n = 0;
 for (int i = 0; i < DECK_SIZE; ++i) if (DECK[i].suit == SUIT_HEART || DECK[i].suit == SUIT_DIAMOND) ++n;
-if (g_deckWithMounts) {
+if (withMounts) {
 for (int i = 0; i < MOUNT_DECK_SIZE; ++i)
 if (MOUNT_DECK[i].suit == SUIT_HEART || MOUNT_DECK[i].suit == SUIT_DIAMOND) ++n;
 }

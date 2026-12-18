@@ -3,11 +3,25 @@
 军争篇官方真牌堆（1v1 153 张不含坐骑 / 多人模式 160 张含官方 7 张坐骑）、**28 名武将**（27 名具名武将进入「标将池」：五虎上将 + 标准版补齐 + 袁术，开局随机抽 5 名供玩家五选一）、
 **1v1 单挑 / 无限火力 / 2v2 团队战 / 5 人、8 人身份局**、距离系统与座位位置显示、C++17 多文件工程。
 
-当前版本：**v1.2.6**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
+当前版本：**v1.2.7**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
 
 ## 更新日志
 
 > 约定：每次更新必须递增根目录 `VERSION`，并在本节顶部按版本号记录变更（详见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 第 4 节）。
+
+### v1.2.7（2026-12-18）
+
+**修复**
+- 修复 P0-1 全局牌堆计数污染：移除 `src/card.h` 的全局 `g_deckWithMounts` / `CARD_NUM[]` / `CARD_NUM_TOTAL` / `initCardCounts`，改由 `Game` 实例字段 `cardNum[CARD_TYPE_COUNT]`、`cardNumTotal`、`deckWithMounts` 维护；`Game` 构造 / `initDeck()` / `loadSnapshot()` 只更新本实例，AI 记牌（`buildUnknownPoolAll` / `buildUnknownPoolBySuitAll`）、`validateInvariants()`、`showRuleHelp()` 与 `prepareEstimatePool()` 等全部改读当前实例数据，不同牌堆配置（153 / 160 张）的多个 `Game` 实例可安全并存。
+- 修复 P0-2 `Game::loadSnapshot()` 非事务缺陷：解析后在临时 `Game` 中完成全部角色构建、实例牌堆计数计算与 `validateInvariants()` 校验，全部通过后才整体提交到目标对象；任何解析或不变量失败返回 `false` 时原 `Game` 状态（`saveSnapshot()` 逐字节）与原 `turnBoundaryHook` 保持不变；成功加载后清理旧 `turnBoundaryHook`。`SGS_SNAPSHOT 2` 格式保持兼容。
+
+**改进**
+- `src/card.h` 保留无全局副作用的纯计算辅助函数 `computeCardCounts(bool, int[], int&)` 与 `deckRedCount(bool withMounts)`；`src/ai.h` 的未知牌池辅助函数显式接收当前 `Game` 的牌堆计数 / 坐骑配置。
+- `tests/smoke_test.cpp` 同步改为读取 `Game` 实例牌堆计数（仍为 212 项检查）。
+
+**测试**
+- `tests/selftest.cpp` 的 `--verify` 新增 40 项回归检查（422 → 462）：并存 153 / 160 牌堆 `Game` 双向初始化顺序的不变量与计数隔离；拒绝重复 `uid`、截断、非法体力、不同牌堆配置且损坏的快照后，目标 `Game` 的 `saveSnapshot()` 逐字节不变、不变量通过、`turnBoundaryHook` 不受影响；合法 160 张快照加载到 153 张目标后 round-trip 一致且实例计数同步更新。
+- 验证：零警告编译；`smoke_test` 212 项、`sgs_selftest --verify` 462 项、CTest 4/4；全模式 `ai` / `script` fuzz 各 1250 局（250×5）通过。
 
 ### v1.2.6（2026-12-18）
 
@@ -72,7 +86,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/card.h` | 牌的枚举、名称/花色/点数工具、官方牌堆定义（`DECK` 153 张 + `MOUNT_DECK` 7 张坐骑）、`initCardCounts(withMounts)`、虚拟牌实体牌型（`physType`/`physicalCard`）、实体牌 `uid` 精确匹配（`samePhysicalCard`） |
+| `src/card.h` | 牌的枚举、名称/花色/点数工具、官方牌堆定义（`DECK` 153 张 + `MOUNT_DECK` 7 张坐骑）、无全局状态纯计算辅助（`computeCardCounts` / `deckRedCount`；牌堆计数由 `Game::cardNum` / `cardNumTotal` 实例持有）、虚拟牌实体牌型（`physType`/`physicalCard`）、实体牌 `uid` 精确匹配（`samePhysicalCard`） |
 | `src/rng.h` | 跨平台确定性随机源：`xoshiro256**` + 拒绝采样 `below()` + Fisher-Yates 洗牌 + `deriveSeed()`；不依赖标准库分布/洗牌实现 |
 | `src/console.h` / `console.cpp` | 控制台输入输出抽象：`ConsoleInput` 接口（脚本化随机输入可注入）、`ScopedCoutCapture` 输出捕获 RAII |
 | `src/player.h` / `player.cpp` | 角色状态：手牌、`std::optional<Card>` 装备槽、队伍、`knownOppOwner` 明牌牌主、`gainCard()` 统一入牌、`takeHandCardAt()` 边界检查与手牌账本、手牌展示顺序 `handDisplayOrder`、响应与伤害结算 |
@@ -86,13 +100,13 @@
 | `src/game_play.cpp` | 规则内核·出牌交互：状态面板、规则速查、出牌阶段直选与快捷键、玩家选牌辅助、弃牌阶段、拆/牵/装备取牌与移动、装备与菜单 |
 | `src/game_cards.cpp` | 规则内核·卡牌结算：`shaStrike`（含武器/防具/流离/无双等）、各类基本牌/锦囊/装备/坐骑效果、`consumeHandCard` 统一出牌入口、`duelLoop`、铁索连环与重铸 |
 | `src/game_skills.cpp` | 规则内核·武将与身份：制衡/苦肉/奇袭/国色/仁德/结姻/青囊/离间等主动技能、主公技（激将/护驾/救援）、身份分配与胜负、拼点、枭姬/空城/无双等技能查询 |
-| `src/snapshot.cpp` | 状态快照/恢复：`Game::saveSnapshot()` / `Game::loadSnapshot()`（版本化文本格式、parse-don't-validate、加载即校验不变量、重点保留 rng/uid/明牌记忆/虚拟牌 physType 等全部状态） |
+| `src/snapshot.cpp` | 状态快照/恢复：`Game::saveSnapshot()` / `Game::loadSnapshot()`（版本化文本格式、parse-don't-validate、临时对象构建校验后整体提交、失败不改原对象、重点保留 rng/uid/明牌记忆/虚拟牌 physType 等全部状态） |
 | `src/simulation.h` / `simulation.cpp` | AI vs AI 静默模拟 N 局（统计武将胜率、平均回合数、队伍或身份阵营胜率） |
 | `src/main.cpp` | 主菜单：开始对局 / 静默模拟 / 退出 |
 | `tests/smoke_test.cpp` | 冒烟回归测试（牌堆守恒、实体牌 uid、明牌记忆、同归于尽平局、国色实体牌还原、反馈拿白银狮子回血、边界防护、不变量自检等） |
 | `tests/selftest.cpp` | 自检可执行 `sgs_selftest`：确定性重放、**回合边界快照→恢复→续跑的变形测试**、AI/随机玩家输入 fuzz、不变量故障注入自检、官方规则场景矩阵、失败材料落盘与复现命令 |
 | `CMakeLists.txt` / `Makefile` / `.gitignore` | CMake 与 Makefile 构建脚本（UTF-8 源码、依赖跟踪、`test`/`fuzz`/`selftest`/`clean` 目标、可选 ASan/UBSan）与忽略规则 |
-| `VERSION` / `scripts/release_notes.py` | 当前版本号（`1.2.6`）与发布说明生成脚本（从 README 更新日志提取对应版本） |
+| `VERSION` / `scripts/release_notes.py` | 当前版本号（`1.2.7`）与发布说明生成脚本（从 README 更新日志提取对应版本） |
 | `HANDOFF.md` | AI 交接文档：现状、架构入口、命令、不变量、已知问题（P0/P1/P2）、下一步路线与扩展配方 |
 | `.github/workflows/ci.yml` | GitHub Actions：Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW 多平台构建与测试；Linux+Windows 通过即发布三平台 Release，macOS 成功后由 `attach-macos` 补传 |
 
@@ -127,7 +141,7 @@ ctest --test-dir build --output-on-failure
 ./sgs_selftest --replay <gameSeed> --mode duel|barrage|team|identity5|identity8 --policy ai|script --out failures
 ```
 
-`--verify` 当前共 **422 项检查**（含五种模式快照变形测试、身份局/方天画戟/周瑜技能/规则场景矩阵、输入录制回放与 delta-debug 合成测试）。
+`--verify` 当前共 **462 项检查**（含五种模式快照变形测试、P0-1/P0-2 实例隔离与快照事务回归、身份局/方天画戟/周瑜技能/规则场景矩阵、输入录制回放与 delta-debug 合成测试）。
 
 - **确定性**：每局使用 `Game(seed)` 自有 `Rng`（xoshiro256** + 拒绝采样 + 自实现洗牌），洗牌/选将/判定/随机选牌全部可复现。
 - **不变量与快速失败**：`Game::validateInvariants()` 在发牌后、每回合结束与终局执行；失败抛 `InvariantViolation`（普通游戏未捕获即快速失败，自检捕获后落盘）。检查项：牌数守恒（按实体牌型）、`uid` 唯一、手牌账本守恒 `totalDrawn+gainedCount-totalUsed==handCards.size()`、`leftByType` 汇总一致、体力范围、座位/队伍/主公、明牌记忆无重复/无过期。

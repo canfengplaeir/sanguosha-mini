@@ -34,8 +34,9 @@ bool prev;
 // 注意：牌堆抽空时弃牌堆会洗回牌堆（discardPile 清空），这些牌会自动重新计入未知牌池。
 // 多人版本：初始牌堆 - 自己手牌 - 所有角色的装备区（含坐骑）与判定区 - 当前弃牌堆
 inline void buildUnknownPoolAll(Player* self, const std::vector<Player*>& all, const std::vector<Card>& discardPile,
+                                const int cardNum[CARD_TYPE_COUNT],
                                 int pool[CARD_TYPE_COUNT], int &poolTotal) {
-    for (int i = 0; i < CARD_TYPE_COUNT; ++i) pool[i] = CARD_NUM[i];
+    for (int i = 0; i < CARD_TYPE_COUNT; ++i) pool[i] = cardNum[i];
     // 自己手牌对 AI 是已知牌
     for (std::size_t i = 0; i < self->handCards.size(); ++i) pool[(int)self->handCards[i].type]--;
     // 所有角色装备区（武器 / 防具 / 进攻马 / 防御马）与判定区的牌都是明牌
@@ -58,20 +59,21 @@ inline void buildUnknownPoolAll(Player* self, const std::vector<Player*>& all, c
 }
 // 兼容旧签名：只考虑 self 与 opp 两人
 inline void buildUnknownPool(Player* self, Player* opp, const std::vector<Card>& discardPile,
+                             const int cardNum[CARD_TYPE_COUNT],
                              int pool[CARD_TYPE_COUNT], int &poolTotal) {
     std::vector<Player*> all;
     all.push_back(self);
     if (opp != NULL) all.push_back(opp);
-    buildUnknownPoolAll(self, all, discardPile, pool, poolTotal);
+    buildUnknownPoolAll(self, all, discardPile, cardNum, pool, poolTotal);
 }
 // 从 self 视角构建"尚未公开的牌池"的【花色】分布（AI 决策【火攻】用）：
 // 官方牌表总花色分布 - 自己手牌 - 双方装备区 - 双方判定区 - 当前弃牌堆
 // 对手手牌属于未知牌池，不扣减
 inline void buildUnknownPoolBySuitAll(Player* self, const std::vector<Player*>& all, const std::vector<Card>& discardPile,
-                                      int suitPool[4], int &poolTotal) {
+                                      bool withMounts, int suitPool[4], int &poolTotal) {
     for (int i = 0; i < 4; ++i) suitPool[i] = 0;
     for (int i = 0; i < DECK_SIZE; ++i) suitPool[DECK[i].suit]++;
-    if (g_deckWithMounts) {
+    if (withMounts) {
         for (int i = 0; i < MOUNT_DECK_SIZE; ++i) suitPool[MOUNT_DECK[i].suit]++;
     }
     for (std::size_t i = 0; i < self->handCards.size(); ++i) {
@@ -101,11 +103,11 @@ inline void buildUnknownPoolBySuitAll(Player* self, const std::vector<Player*>& 
     }
 }
 inline void buildUnknownPoolBySuit(Player* self, Player* opp, const std::vector<Card>& discardPile,
-                                   int suitPool[4], int &poolTotal) {
+                                   bool withMounts, int suitPool[4], int &poolTotal) {
     std::vector<Player*> all;
     all.push_back(self);
     if (opp != NULL) all.push_back(opp);
-    buildUnknownPoolBySuitAll(self, all, discardPile, suitPool, poolTotal);
+    buildUnknownPoolBySuitAll(self, all, discardPile, withMounts, suitPool, poolTotal);
 }
 // 无放回抽样：从 poolTotal 张牌（其中 targetCount 张目标牌）中抽 sampleCount 张，
 // 至少抽到一张目标牌的概率

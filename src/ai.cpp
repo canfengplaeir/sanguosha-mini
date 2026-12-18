@@ -101,20 +101,20 @@ bool Game::prepareEstimatePool(Player* self, Player* opponent, int pool[CARD_TYP
     sampleH = H;
     if (ledgerHand >= 0 && ledgerHand < sampleH) sampleH = ledgerHand; // 账本偏差时保守取小
     if (sampleH <= 0) return false;
-    buildUnknownPoolAll(self, seatOrder, discardPile, pool, poolTotal);
+    buildUnknownPoolAll(self, seatOrder, discardPile, cardNum, pool, poolTotal);
     if (poolTotal < sampleH) {
         // 正常真牌堆守恒下不会触发；极端异常时回退为初始牌型比例
         for (int i = 0; i < CARD_TYPE_COUNT; ++i) {
             int usedKnown = opponent->leftByType[i];
-            if (usedKnown > CARD_NUM[i]) usedKnown = CARD_NUM[i];
-            pool[i] = CARD_NUM[i] - usedKnown;
+            if (usedKnown > cardNum[i]) usedKnown = cardNum[i];
+            pool[i] = cardNum[i] - usedKnown;
             if (pool[i] < 0) pool[i] = 0;
         }
         poolTotal = 0;
         for (int i = 0; i < CARD_TYPE_COUNT; ++i) poolTotal += pool[i];
         if (poolTotal <= 0) {
-            for (int i = 0; i < CARD_TYPE_COUNT; ++i) pool[i] = CARD_NUM[i];
-            poolTotal = CARD_NUM_TOTAL;
+            for (int i = 0; i < CARD_TYPE_COUNT; ++i) pool[i] = cardNum[i];
+            poolTotal = cardNumTotal;
         }
     }
     return poolTotal > 0 && sampleH > 0;
@@ -129,8 +129,8 @@ if (opponent == NULL || opponent->general == NULL) return c;
 string tag = opponent->general->convertTag();
 if (need == CARD_SHA) {
 if (tag == "武圣") {
-int deckTotal = (CARD_NUM_TOTAL > 0) ? CARD_NUM_TOTAL : 153;
-int reds = (int)((double)poolTotal * (double)deckRedCount() / (double)deckTotal + 0.5); // 红色牌占比
+int deckTotal = (cardNumTotal > 0) ? cardNumTotal : 153;
+int reds = (int)((double)poolTotal * (double)deckRedCount(deckWithMounts) / (double)deckTotal + 0.5); // 红色牌占比
 if (reds > c) c = reds;
 } else if (tag == "龙胆") {
 c += pool[CARD_SHAN];
@@ -139,8 +139,8 @@ c += pool[CARD_SHAN];
 c += pool[CARD_SHA];
 } else if (need == CARD_SHAN && opponent->general->isQingguo()) {
 // 甄姬【倾国】：所有黑色手牌都能当【闪】
-int deckTotal = (CARD_NUM_TOTAL > 0) ? CARD_NUM_TOTAL : 153;
-int reds = (int)((double)poolTotal * (double)deckRedCount() / (double)deckTotal + 0.5);
+int deckTotal = (cardNumTotal > 0) ? cardNumTotal : 153;
+int reds = (int)((double)poolTotal * (double)deckRedCount(deckWithMounts) / (double)deckTotal + 0.5);
 int blacks = poolTotal - reds;
 if (blacks > c) c = blacks;
 }
@@ -215,7 +215,7 @@ return (int)(prob * 100.0);
 int Game::aiHandExpectedValue(Player* target, bool toThief, Player* thief, int &poolTotal) {
 int pool[CARD_TYPE_COUNT];
 poolTotal = 0;
-buildUnknownPoolAll(thief, seatOrder, discardPile, pool, poolTotal);
+buildUnknownPoolAll(thief, seatOrder, discardPile, cardNum, pool, poolTotal);
 if (poolTotal <= 0) return 55;
 double ev = 0.0;
 for (int i = 0; i < CARD_TYPE_COUNT; ++i) {
@@ -1172,7 +1172,7 @@ cout << "AI 评估：出牌阶段结束。" << endl;
 // 目标会挑我缺的花色展示，因此命中率 = 对手手牌中至少有一张牌的花色，是我手里"弃得起"的花色
 int Game::estimateHuogong(Player* self, Player* opponent, int &matchedPool, int &poolTotal) {
 int suitPool[4];
-buildUnknownPoolBySuitAll(self, seatOrder, discardPile, suitPool, poolTotal);
+buildUnknownPoolBySuitAll(self, seatOrder, discardPile, deckWithMounts, suitPool, poolTotal);
 matchedPool = 0;
 int H = (int)opponent->handCards.size();
 if (H <= 0 || poolTotal <= 0) return 0;
@@ -1195,7 +1195,7 @@ int Game::aiPickRevealIndex(Player* target, Player* attacker) {
 if (target == NULL || target->handCards.empty()) return -1; // 无手牌可选
 int suitPool[4];
 int poolTotal = 0;
-buildUnknownPoolBySuitAll(target, seatOrder, discardPile, suitPool, poolTotal);
+buildUnknownPoolBySuitAll(target, seatOrder, discardPile, deckWithMounts, suitPool, poolTotal);
 int best = 0, bestCnt = 100000;
 for (size_t i = 0; i < target->handCards.size(); ++i) {
 int su = target->handCards[i].suit;

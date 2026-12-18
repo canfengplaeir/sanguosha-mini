@@ -111,3 +111,5 @@
 - v1.2.5 发布稳健性：release 以 Linux+Windows 成功为准（macOS 排队取消不阻塞），macOS 成功后由 attach-macos 补传其产物。
 
 - v1.2.6：新增 HANDOFF.md（AI 交接文档：现状、架构入口、命令、不变量、已知问题 P0/P1/P2、下一步路线、扩展配方）；仅文档变更，测试仍为 smoke 212 / selftest --verify 422。
+
+- v1.2.7：修复 P0-1 全局牌堆计数污染（牌堆配置与各牌型张数收拢为 Game 实例字段 cardNum/cardNumTotal，移除全局 g_deckWithMounts/CARD_NUM/CARD_NUM_TOTAL/initCardCounts，AI 未知牌池/不变量/规则速查改读实例数据）；修复 P0-2 Game::loadSnapshot() 非事务缺陷（临时 Game 构建并校验后整体提交，失败时原对象 saveSnapshot() 逐字节与 turnBoundaryHook 不变，成功清理旧钩子，SGS_SNAPSHOT 2 兼容）；selftest --verify 新增 40 项回归（422→462），smoke 212。

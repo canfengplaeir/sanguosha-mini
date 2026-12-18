@@ -42,9 +42,9 @@ static void checkDeckConserved(Game& g) {
     int cnt[CARD_TYPE_COUNT];
     collectAllCards(g, cnt);
     for (int i = 0; i < CARD_TYPE_COUNT; ++i) {
-        if (cnt[i] != CARD_NUM[i]) {
+        if (cnt[i] != g.cardNum[i]) {
             ++g_failures;
-            std::printf("FAIL deck conservation type=%d actual=%d expected=%d\n", i, cnt[i], CARD_NUM[i]);
+            std::printf("FAIL deck conservation type=%d actual=%d expected=%d\n", i, cnt[i], g.cardNum[i]);
             return;
         }
     }
@@ -73,10 +73,10 @@ static void testDeckSize() {
     g.initDeck(false);
     CHECK(g.drawPile.size() == 153);
     CHECK(g.discardPile.empty());
-    CHECK(CARD_NUM_TOTAL == 153);
+    CHECK(g.cardNumTotal == 153);
     g.initDeck(true);
     CHECK(g.drawPile.size() == 160);
-    CHECK(CARD_NUM_TOTAL == 160);
+    CHECK(g.cardNumTotal == 160);
 }
 
 static void testWinnerRules() {
@@ -165,7 +165,7 @@ static void testGuoseKeepsDeckConsistent() {
         if (c.type == src.type && c.suit == src.suit && c.point == src.point) foundOriginal = true;
         CHECK(!(c.type == CARD_LEBUSISHU && c.physType >= 0));
     }
-    CHECK(lebuOnly <= CARD_NUM[CARD_LEBUSISHU]); // no extra virtual Indulgence left behind
+    CHECK(lebuOnly <= g.cardNum[CARD_LEBUSISHU]); // no extra virtual Indulgence left behind
     CHECK(foundOriginal);
     checkDeckConserved(g);
 }

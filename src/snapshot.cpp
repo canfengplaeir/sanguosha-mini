@@ -340,16 +340,21 @@ bool Game::loadSnapshot(const string& text, string* error) {
         || d.lordSeat < 0 || d.lordSeat > seatN)
         return fail("player reference seat out of range");
 
-    // ---------- 校验通过：整体覆盖当前 Game 状态 ----------
-    seatOrder.clear();
-    extraOwners.clear();
-    p1Owner.reset();
-    p2Owner.reset();
-    p1 = NULL;
-    p2 = NULL;
+    // ---------- 在临时 Game 中构建完整状态并校验，全部通过后才提交到 *this ----------
+    // 这样解析失败 / 不变量校验失败时，目标 Game（含 turnBoundaryHook）逐字节保持不变。
+    Game staging(0);
+    staging.seatOrder.clear();
+    staging.extraOwners.clear();
+    staging.p1Owner.reset();
+    staging.p2Owner.reset();
+    staging.p1 = NULL;
+    staging.p2 = NULL;
+    staging.currentTurnPlayer = NULL;
+    staging.currentDamageSource = NULL;
+    staging.lordPlayer = NULL;
     for (int s = 0; s < seatN; ++s) {
         const SnapPlayerData& sp = d.players[s];
-        std::unique_ptr<Player> owned(new Player(sp.name, sp.maxHp, sp.isAI, this));
+        std::unique_ptr<Player> owned(new Player(sp.name, sp.maxHp, sp.isAI, &staging));
         Player* p = owned.get();
         p->hp = sp.hp;
         p->maxHp = sp.maxHp;
@@ -393,46 +398,81 @@ bool Game::loadSnapshot(const string& text, string* error) {
         p->judgeArea = sp.judge;
         p->knownOppHand = sp.known;
         p->general = GeneralRegistry::get(sp.generalIdx);
-        p->game = this;
-        if (s == 0) { p1Owner = std::move(owned); p1 = p1Owner.get(); }
-        else if (s == 1) { p2Owner = std::move(owned); p2 = p2Owner.get(); }
-        else { extraOwners.push_back(std::move(owned)); }
-        seatOrder.push_back(p);
+        p->game = &staging;
+        if (s == 0) { staging.p1Owner = std::move(owned); staging.p1 = p; }
+        else if (s == 1) { staging.p2Owner = std::move(owned); staging.p2 = p; }
+        else { staging.extraOwners.push_back(std::move(owned)); }
+        staging.seatOrder.push_back(p);
     }
     for (int s = 0; s < seatN; ++s) {
-        Player* p = seatOrder[s];
+        Player* p = staging.seatOrder[s];
         p->knownOppOwner.clear();
         for (size_t i = 0; i < d.players[s].knownOwnerSeat.size(); ++i) {
-            p->knownOppOwner.push_back(seatOrder[(size_t)d.players[s].knownOwnerSeat[i] - 1]);
+            p->knownOppOwner.push_back(staging.seatOrder[(size_t)d.players[s].knownOwnerSeat[i] - 1]);
         }
     }
-    for (int i = 0; i < 4; ++i) rng.s[i] = d.rngS[i];
-    turnNo = d.turnNo;
-    loopIdx = d.loopIdx;
-    loopRounds = d.loopRounds;
-    skipDrawPhase = d.skipDrawPhase;
-    skipPlayPhase = d.skipPlayPhase;
-    chainLock = d.chainLock;
-    teamMode = d.teamMode;
-    deckWithMounts = d.deckWithMounts;
-    forceAllAI = d.forceAllAI;
-    modePreset = d.modePreset;
-    forcedPickIdx = d.forcedPickIdx;
-    nextCardUid = d.nextCardUid;
-    mode = ModeRegistry::get(d.modeIdx);
-    hasDamageCard = d.hasDamageCard;
-    currentDamageCard = d.damageCard;
-    currentTurnPlayer = (d.currentTurnSeat > 0) ? seatOrder[(size_t)d.currentTurnSeat - 1] : NULL;
-    currentDamageSource = (d.currentDamageSourceSeat > 0) ? seatOrder[(size_t)d.currentDamageSourceSeat - 1] : NULL;
-    lordPlayer = (d.lordSeat > 0) ? seatOrder[(size_t)d.lordSeat - 1] : NULL;
-    drawPile = d.drawPile;
-    discardPile = d.discardPile;
-    initCardCounts(deckWithMounts); // 同步全局 CARD_NUM / g_deckWithMounts（供 AI 记牌与不变量使用）
+    for (int i = 0; i < 4; ++i) staging.rng.s[i] = d.rngS[i];
+    staging.turnNo = d.turnNo;
+    staging.loopIdx = d.loopIdx;
+    staging.loopRounds = d.loopRounds;
+    staging.skipDrawPhase = d.skipDrawPhase;
+    staging.skipPlayPhase = d.skipPlayPhase;
+    staging.chainLock = d.chainLock;
+    staging.teamMode = d.teamMode;
+    staging.deckWithMounts = d.deckWithMounts;
+    staging.forceAllAI = d.forceAllAI;
+    staging.modePreset = d.modePreset;
+    staging.forcedPickIdx = d.forcedPickIdx;
+    staging.nextCardUid = d.nextCardUid;
+    staging.mode = ModeRegistry::get(d.modeIdx);
+    staging.hasDamageCard = d.hasDamageCard;
+    staging.currentDamageCard = d.damageCard;
+    staging.currentTurnPlayer = (d.currentTurnSeat > 0) ? staging.seatOrder[(size_t)d.currentTurnSeat - 1] : NULL;
+    staging.currentDamageSource = (d.currentDamageSourceSeat > 0) ? staging.seatOrder[(size_t)d.currentDamageSourceSeat - 1] : NULL;
+    staging.lordPlayer = (d.lordSeat > 0) ? staging.seatOrder[(size_t)d.lordSeat - 1] : NULL;
+    staging.drawPile = d.drawPile;
+    staging.discardPile = d.discardPile;
+    computeCardCounts(staging.deckWithMounts, staging.cardNum, staging.cardNumTotal);
 
     string verr;
-    if (!validateInvariants(&verr)) {
+    if (!staging.validateInvariants(&verr)) {
         if (error != NULL) *error = "snapshot invariants: " + verr;
         return false;
     }
+
+    // ---------- 校验通过：把 staging 的完整状态整体提交到 *this ----------
+    p1Owner = std::move(staging.p1Owner);
+    p2Owner = std::move(staging.p2Owner);
+    p1 = p1Owner.get();
+    p2 = p2Owner.get();
+    extraOwners = std::move(staging.extraOwners);
+    seatOrder = std::move(staging.seatOrder);
+    for (size_t i = 0; i < seatOrder.size(); ++i) {
+        if (seatOrder[i] != NULL) seatOrder[i]->game = this;
+    }
+    rng = staging.rng;
+    turnNo = staging.turnNo;
+    loopIdx = staging.loopIdx;
+    loopRounds = staging.loopRounds;
+    skipDrawPhase = staging.skipDrawPhase;
+    skipPlayPhase = staging.skipPlayPhase;
+    chainLock = staging.chainLock;
+    teamMode = staging.teamMode;
+    deckWithMounts = staging.deckWithMounts;
+    forceAllAI = staging.forceAllAI;
+    modePreset = staging.modePreset;
+    forcedPickIdx = staging.forcedPickIdx;
+    nextCardUid = staging.nextCardUid;
+    mode = staging.mode;
+    hasDamageCard = staging.hasDamageCard;
+    currentDamageCard = staging.currentDamageCard;
+    currentTurnPlayer = (d.currentTurnSeat > 0) ? seatOrder[(size_t)d.currentTurnSeat - 1] : NULL;
+    currentDamageSource = (d.currentDamageSourceSeat > 0) ? seatOrder[(size_t)d.currentDamageSourceSeat - 1] : NULL;
+    lordPlayer = (d.lordSeat > 0) ? seatOrder[(size_t)d.lordSeat - 1] : NULL;
+    drawPile = std::move(staging.drawPile);
+    discardPile = std::move(staging.discardPile);
+    for (int i = 0; i < CARD_TYPE_COUNT; ++i) cardNum[i] = staging.cardNum[i];
+    cardNumTotal = staging.cardNumTotal;
+    turnBoundaryHook = nullptr; // 快照不保存测试钩子；旧对局的回调不应延续到恢复后的对局
     return true;
 }

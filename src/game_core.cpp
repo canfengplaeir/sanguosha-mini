@@ -296,14 +296,14 @@ if (p->defMount) addCard(*p->defMount, p->name + ".defMount");
 for (size_t i = 0; i < p->judgeArea.size(); ++i) addCard(p->judgeArea[i], p->name + ".judgeArea");
 }
 for (int i = 0; i < CARD_TYPE_COUNT; ++i) {
-if (counts[i] != CARD_NUM[i]) {
+if (counts[i] != cardNum[i]) {
 fail("card count mismatch for type " + std::to_string(i) + ": actual " + std::to_string(counts[i])
-+ " expected " + std::to_string(CARD_NUM[i]));
++ " expected " + std::to_string(cardNum[i]));
 break;
 }
 }
-if (total != CARD_NUM_TOTAL) fail("total physical cards mismatch: actual " + std::to_string(total)
-+ " expected " + std::to_string(CARD_NUM_TOTAL));
+if (total != cardNumTotal) fail("total physical cards mismatch: actual " + std::to_string(total)
++ " expected " + std::to_string(cardNumTotal));
 // 3) 明牌记忆（knownOppHand / knownOppOwner）必须与真实手牌一致：无重复、无过期记录
 for (size_t s = 0; s < seatOrder.size(); ++s) {
 Player* obs = seatOrder[s];
@@ -618,7 +618,7 @@ rng.shuffle(cards); // 固定 Fisher-Yates，跨标准库结果一致
 
 void Game::initDeck(bool withMounts) {
 deckWithMounts = withMounts;
-initCardCounts(withMounts);
+computeCardCounts(withMounts, cardNum, cardNumTotal);
 drawPile.clear();
 discardPile.clear();
 auto makeDeckCard = [this](const DeckEntry& e) {

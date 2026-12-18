@@ -75,6 +75,8 @@ int nextCardUid = 1; // 物理实体牌唯一编号分配器（重开牌堆也�
 // ==================== 多人 / 队伍系统（2v2）====================
 bool teamMode = false;        // 当前对局是否为队伍模式（1、4 号位一队，2、3 号位一队）
 bool deckWithMounts = false;  // 牌堆是否包含官方 7 张坐骑（2v2 启用，共 160 张）
+int cardNum[CARD_TYPE_COUNT] = { 0 }; // 本局牌堆各牌型张数（实例隔离，不随其他 Game 变化）
+int cardNumTotal = 0;                 // 本局牌堆总张数（实例隔离）
 bool forceAllAI = false;      // 静默模拟：所有座位都按 AI 处理
 // 【曹操·奸雄】当前正在结算伤害的“伤害牌”（实体牌副本）；hasDamageCard=false 表示无来源牌（闪电等）
 Card currentDamageCard;
