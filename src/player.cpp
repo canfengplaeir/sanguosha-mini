@@ -530,6 +530,11 @@ vector<Player*> order = game->alivePlayersInOrder(start);
 for (size_t i = 0; i < order.size(); ++i) {
 Player* other = order[i];
 if (other == NULL || other == this || other->isDead || !other->chained) continue; // 实时检测连环状态
+// 身份局：主公阵亡后胜负已分，立即中止后续连环传导结算
+if (game->isIdentityMode() && game->mode != NULL && game->mode->isGameOver(game)) {
+cout << "  【铁索连环】身份局胜负已分，中止后续传导。" << endl;
+break;
+}
 cout << "  【铁索连环】传导：" << other->name << " 同样受到 " << baseDamage << " 点"
 << (elem == ELEM_FIRE ? "火焰" : "雷电") << "伤害！" << endl;
 other->chained = false; // 被传导者先解除横置，连环伤害不再二次传导

@@ -582,7 +582,7 @@ return playerPickHandCard(p, idxs, title, allowCancel);
 
 // ==================== 拆 / 牵 / 寒冰剑：官方规则（使用者选区域，手牌随机一张） ====================
 // 使用者（玩家）选择要对对手弃/牵的区域：对手手牌随机一张 / 武器 / 防具
-int Game::playerPickTargetZone(Player* target, const string& title) {
+int Game::playerPickTargetZone(Player* target, const string& title, bool allowJudge) {
 int handSize = (int)target->handCards.size();
 vector<int> idxs;
 vector<string> labels;
@@ -597,9 +597,11 @@ if (target->hasWeapon()) { idxs.push_back(eqIdx); labels.push_back("武器 " + c
 if (target->hasArmor()) { idxs.push_back(eqIdx); labels.push_back("防具 " + cardLabel(*target->armor)); ++eqIdx; }
 if (target->hasOffMount()) { idxs.push_back(eqIdx); labels.push_back("进攻马 " + cardLabel(*target->offMount)); ++eqIdx; }
 if (target->hasDefMount()) { idxs.push_back(eqIdx); labels.push_back("防御马 " + cardLabel(*target->defMount)); ++eqIdx; }
+if (allowJudge) {
 for (size_t j = 0; j < target->judgeArea.size(); ++j) {
 idxs.push_back(eqIdx + (int)j);
 labels.push_back("判定区的 " + cardLabel(target->judgeArea[j]));
+}
 }
 if (idxs.empty()) return -1;
 cout << title << endl;

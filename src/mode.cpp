@@ -36,7 +36,10 @@ void GameMode::onGameEnd(Game* g, Player* winner) { (void)g; (void)winner; }
 // ==================== 身份局（5 / 8 人）胜负 ====================
 bool ModeIdentity::isGameOver(Game* g) {
 if (g == NULL) return false;
-return g->identityWinner() != IDW_NONE;
+if (g->identityWinner() != IDW_NONE) return true;
+if (g->aliveSeatCount() == 0) return true; // 全员阵亡平局
+if (g->lordPlayer != NULL && g->lordPlayer->isDead) return true; // 主公阵亡游戏立即结束
+return false;
 }
 
 Player* ModeIdentity::pickWinner(Game* g) {

@@ -1098,7 +1098,16 @@ cout << "AI 决策(反间)：手牌只有一种花色，对方选择同花色即
 return false;
 }
 target = best;
+if (target->isAI) {
 chosenSuit = aiPickFanjianSuit(target, current); // 目标 AI 视角：只按公开信息估算周瑜手牌花色分布
+} else {
+cout << "  【反间】请选择一种花色:" << endl;
+for (int s = 0; s < 4; ++s) cout << "   " << (s + 1) << ". " << suitText(s) << endl;
+cout << "  输入: ";
+int sc = 1; bool seof = false;
+if (!menuReadChoice(1, 4, sc, seof)) { sc = 1; cout << "  (输入结束，默认选择黑桃)" << endl; }
+chosenSuit = sc - 1;
+}
 // 周瑜 AI 给出与所选花色不同、保留价值最低的一张手牌（确保造成伤害）
 int bestVal = 100000;
 for (size_t i = 0; i < current->handCards.size(); ++i) {
@@ -1107,8 +1116,13 @@ int v = aiKeepValue(current, current->handCards[i].type);
 if (v < bestVal) { bestVal = v; giveIdx = (int)i; }
 }
 if (giveIdx < 0) giveIdx = 0;
+if (target->isAI) {
 cout << "AI 决策(反间)：预计 " << target->name << " 会选择花色（" << suitText(chosenSuit)
 << "），将" << cardLabel(current->handCards[giveIdx]) << "交给其并展示。" << endl;
+} else {
+cout << "AI 决策(反间)：" << target->name << " 选择了花色（" << suitText(chosenSuit)
+<< "），将" << cardLabel(current->handCards[giveIdx]) << "交给其并展示。" << endl;
+}
 } else {
 cout << "  【反间】请选择目标角色:" << endl;
 for (size_t i = 0; i < cands.size(); ++i) {

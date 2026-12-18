@@ -3,11 +3,32 @@
 军争篇官方真牌堆（1v1 153 张不含坐骑 / 多人模式 160 张含官方 7 张坐骑）、**28 名武将**（27 名具名武将进入「标将池」：五虎上将 + 标准版补齐 + 袁术，开局随机抽 5 名供玩家五选一）、
 **1v1 单挑 / 无限火力 / 2v2 团队战 / 5 人、8 人身份局**、距离系统与座位位置显示、C++17 多文件工程。
 
-当前版本：**v1.2.8**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
+当前版本：**v1.2.9**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
 
 ## 更新日志
 
 > 约定：每次更新必须递增根目录 `VERSION`，并在本节顶部按版本号记录变更（详见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 第 4 节）。
+
+### v1.2.9（2026-12-18）
+
+**修复：官方 FAQ 规则边界与多人结算收口**
+- **【方天画戟】+ 大乔【流离】防重复目标与弃马范围重算**：`Game::shaStrike` 新增可选 `shaTargets` 传入同一张【杀】已指定目标集合，流离目标过滤（玩家与 AI 统一路径）排除使用者、大乔自身及所有已在同一张【杀】目标列表中的角色，转移成功后将新目标追加记入已指定集合且外层按初始目标数遍历不重复结算；同时修正 `liuliTargetsAfter` 弃置进攻马（`-1` 马）时未按弃置后距离重算的边界，防止弃马后无合法目标或越范围转移。
+- **【青龙偃月刀】追击兼容技能转化与防具过滤**：统一 `qinglongUsable` 校验，被【闪】抵消后的追击【杀】现支持【武圣】（含装备区红牌）与【龙胆】转化，玩家菜单与 AI 一致过滤【仁王盾】黑杀与【藤甲】普通杀；追击不继承首张【杀】的【酒】增伤、不计入本回合【杀】次数。
+- **【寒冰剑】不弃置判定区牌**：依据官方 FAQ（「弃置其两张牌」仅限手牌/装备区，不含判定区），为 `aiCollectZoneScores` / `aiPickTargetZone` / `playerPickTargetZone` 增加 `allowJudge = true` 参数，寒冰剑判定与选择改查 `ownCardCount(opponent)` 并传 `allowJudge = false`；维持防止伤害不调用 `takeDamage`，不触发【奸雄】【遗计】【刚烈】【反馈】。
+- **【贯石斧】AI 弃双装备防下标偏移**：AI 弃置两张牌改为与玩家一致先记录手牌下标与装备槽位、先倒序弃手牌再按实时 `equipZoneIndex` 弃装备，修复孙尚香 AI 弃两件装备触发【枭姬】摸牌后第二件装备下标偏移问题；`totalDiscardable` 与玩家/AI 菜单严格排除贯石斧自身。
+- **周瑜【反间】AI 对玩家目标弹出花色菜单**：修复 `Game::useFanjianSkill` 中 AI 周瑜对玩家目标发动【反间】时绕过玩家交互直接调用 `aiPickFanjianSuit` 的缺陷，玩家作为反间目标时正常弹出 1~4 花色选择菜单。
+- **身份局主公阵亡立即终止与全员阵亡平局判定**：在【南蛮入侵】【万箭齐发】【方天画戟】多目标【杀】、【铁索连环】传导及判定阶段【闪电】连环传导击杀主公处立即中止后续结算与回合流程；修复 `ModeIdentity::isGameOver` 在全员阵亡平局（`aliveSeatCount()==0` 且 `identityWinner()==IDW_NONE`）时误返回 `false` 的缺陷。
+
+**核查确认（原实现符合官方 FAQ，补齐回归场景）**
+- 【方天画戟】+【酒】多目标全员增伤且【酒】仅消耗一次；方天画戟装备区红牌/武器本体【武圣】转化与【丈八蛇矛】不误触发额外目标；
+- 【古锭刀】+【白银狮子】空手增伤仍锁 1；【朱雀羽扇】+【藤甲】+【铁索连环】传导；【麒麟弓】射落坐骑触发【枭姬】；【仁王盾】防黑普通杀/黑雷杀/丈八双黑杀、不防红杀/丈八无色杀且可被【青釭剑】无视；
+- 周瑜【英姿】在无限火力按 `drawCount()+1` 摸 4 张；【反间】对曹操不触发奸雄、对夏侯惇触发刚烈（来源周瑜）、可指定空城诸葛亮、对藤甲为 1 点普通伤害、致濒死正常走 `resolveDyingState`、`fanjianUsed` 回合开始重置；
+- 拼点 `Game::pindian`（无手牌返 -1、严格大于返 1、小于/相等返 0、拼点牌入弃牌堆并触发陆逊【连营】）；
+- 5/8 人身份局【五谷丰登】【桃园结义】【铁索连环】【无懈可击】多人结算，以及主公技【激将】【护驾】【救援】与袁术【伪帝】复制。
+
+**测试**
+- `tests/selftest.cpp`：`--verify` 扩充 331 项规则边界回归检查（532 → **863** 项），覆盖上述全部武器/防具/流离/酒/寒冰剑/周瑜/拼点/5&8 人身份局与主公技/终局全口径场景。
+- 验证：`-Wall -Wextra -Wshadow` 零警告编译；`smoke_test` 212 项、`sgs_selftest --verify` 863 项、CMake+Ninja Release CTest 4/4；全模式 `ai` / `script` fuzz 各 1250 局（250×5，seed `20261225`）全过。
 
 ### v1.2.8（2026-12-18）
 
@@ -119,7 +140,7 @@
 | `tests/smoke_test.cpp` | 冒烟回归测试（牌堆守恒、实体牌 uid、明牌记忆、同归于尽平局、国色实体牌还原、反馈拿白银狮子回血、边界防护、不变量自检等） |
 | `tests/selftest.cpp` | 自检可执行 `sgs_selftest`：确定性重放、**回合边界快照→恢复→续跑的变形测试**、AI/随机玩家输入 fuzz、不变量故障注入自检、官方规则场景矩阵、失败材料落盘与复现命令 |
 | `CMakeLists.txt` / `Makefile` / `.gitignore` | CMake 与 Makefile 构建脚本（UTF-8 源码、依赖跟踪、`test`/`fuzz`/`selftest`/`clean` 目标、可选 ASan/UBSan）与忽略规则 |
-| `VERSION` / `scripts/release_notes.py` | 当前版本号（`1.2.8`）与发布说明生成脚本（从 README 更新日志提取对应版本） |
+| `VERSION` / `scripts/release_notes.py` | 当前版本号（`1.2.9`）与发布说明生成脚本（从 README 更新日志提取对应版本） |
 | `HANDOFF.md` | AI 交接文档：现状、架构入口、命令、不变量、已知问题（P0/P1/P2）、下一步路线与扩展配方 |
 | `.github/workflows/ci.yml` | GitHub Actions：Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW 多平台构建与测试；Linux+Windows 通过即发布三平台 Release，macOS 成功后由 `attach-macos` 补传 |
 
@@ -154,7 +175,7 @@ ctest --test-dir build --output-on-failure
 ./sgs_selftest --replay <gameSeed> --mode duel|barrage|team|identity5|identity8 --policy ai|script --out failures
 ```
 
-`--verify` 当前共 **532 项检查**（含五种模式快照变形测试、P0-1/P0-2 实例隔离与快照事务回归、身份局/方天画戟/周瑜技能/规则场景矩阵、v1.2.8 反间非透视/身份局公开信念/日志脱敏/快照 v3 场景、输入录制回放与 delta-debug 合成测试）。
+`--verify` 当前共 **863 项检查**（含五种模式快照变形测试、P0-1/P0-2 实例隔离与快照事务回归、身份局/方天画戟/周瑜技能/官方 FAQ 规则边界矩阵、v1.2.8 反间非透视/身份局公开信念/日志脱敏/快照 v3 场景、v1.2.9 方天流离/酒增伤/武器防具组合/周瑜与拼点/5&8 人多人结算与主公技/终局口径回归、输入录制回放与 delta-debug 合成测试）。
 
 - **确定性**：每局使用 `Game(seed)` 自有 `Rng`（xoshiro256** + 拒绝采样 + 自实现洗牌），洗牌/选将/判定/随机选牌全部可复现。
 - **不变量与快速失败**：`Game::validateInvariants()` 在发牌后、每回合结束与终局执行；失败抛 `InvariantViolation`（普通游戏未捕获即快速失败，自检捕获后落盘）。检查项：牌数守恒（按实体牌型）、`uid` 唯一、手牌账本守恒 `totalDrawn+gainedCount-totalUsed==handCards.size()`、`leftByType` 汇总一致、体力范围、座位/队伍/主公、明牌记忆无重复/无过期。
@@ -358,6 +379,7 @@ ctest --test-dir build --output-on-failure
 - 【武圣】补齐装备区红色牌当【杀】：主动使用（`useConvertSha`/`useShaWithCard`）、响应打出（`Player::respondOnce`，南蛮/决斗等）、【借刀杀人】（`hasShaForJiedao`/`useShaByJiedao`）全路径；若当掉的是武器本身，攻击范围按无武器 1 计算且该武器不再提供效果（如【朱雀羽扇】不能把自己转火杀）。
 - 【流离】修正：弃置武器牌时按“弃置后”的攻击范围计算可转移目标；玩家与 AI 均按“先弃牌、后按新范围选目标”的合法顺序处理。
 - 修复虚拟牌牌名不同步：`useGuoseAsLebu` 生成的虚拟【乐不思蜀】及 `physicalCard()` 还原实体牌时同步更新 `Card::name`（此前判定区显示原牌名、还原后仍显示【乐不思蜀】）。
+- **v1.2.9 官方 FAQ 收口**：【方天画戟】多目标【杀】传入已指定目标集合 `shaTargets`，【流离】排除同一张【杀】已指定目标并重算弃置武器或进攻马（`-1` 马）后的攻击范围；【青龙偃月刀】追击支持【武圣】/【龙胆】转化并过滤【仁王盾】/【藤甲】且不继承【酒】；【寒冰剑】按官方 FAQ 仅弃置手牌/装备区（不含判定区）且防止伤害不触发受伤技能；【贯石斧】AI 弃双装备按实时槽位弃置防止【枭姬】摸牌下标偏移；AI 周瑜对玩家目标发动【反间】弹出花色选择菜单；身份局主公在南蛮/万箭/方天/铁索传导/判定闪电传导阵亡时立即中止后续结算，且全员阵亡平局 `ModeIdentity::isGameOver` 返回 `true`。
 
 仍需后续跟进的边缘口径（未在本轮改动）：
 - 火攻自己/连环自伤时【刚烈】【反馈】的伤害来源为自身的边界已加守卫（`src == victim` 不发动）并有回归测试；更复杂的多人连环自伤链仍建议后续补场景；

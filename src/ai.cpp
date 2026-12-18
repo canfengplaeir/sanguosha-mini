@@ -253,7 +253,7 @@ return (int)(ev + 0.5);
 
 // 收集目标各区域（手牌/武器/防具）的拆/牵价值；序号 -1 表示"随机一张手牌"
 void Game::aiCollectZoneScores(Player* target, bool toThief, Player* thief,
-vector<pair<int, int> > &zs, vector<string> &labels, int &poolTotal) {
+vector<pair<int, int> > &zs, vector<string> &labels, int &poolTotal, bool allowJudge) {
 zs.clear();
 labels.clear();
 poolTotal = 0;
@@ -284,11 +284,13 @@ zs.push_back(make_pair(disruptScoreForAI(thief, target, (CardType)target->defMou
 labels.push_back("防御马" + cardLabel(*target->defMount));
 ++eqIdx;
 }
-// 【规则修复】判定区也是“区域”：拆/牵对手判定区的牌 = 帮对手解除乐/兵/闪电，价值极低
+// 【规则修复】判定区也是“区域”：拆/牵可选判定区，但寒冰剑只能弃手牌/装备（allowJudge=false）
 size_t judgeStart = zs.size();
+if (allowJudge) {
 for (size_t j = 0; j < target->judgeArea.size(); ++j) {
 zs.push_back(make_pair(toThief ? 14 : 8, eqIdx + (int)j));
 labels.push_back("判定区" + cardLabel(target->judgeArea[j]));
+}
 }
 // 【2v2 AI 加强】目标是我方队友（用来帮队友拆掉判定区的乐/兵/闪电）：
 // 只考虑判定区并给最高优先级（乐 260 / 兵 230 / 闪电 180），手牌与装备区给负分避免误拆队友的牌
@@ -308,12 +310,12 @@ zs[i].first = sc;
 }
 
 // AI 选择要拆/牵的区域（官方规则：使用者选区域，手牌随机一张）；返回 takeCardByIndex 的序号
-int Game::aiPickTargetZone(Player* target, bool toThief, Player* thief) {
-if (target->totalCards() == 0) return -1;
+int Game::aiPickTargetZone(Player* target, bool toThief, Player* thief, bool allowJudge) {
+if (allowJudge ? (target->totalCards() == 0) : (ownCardCount(target) == 0)) return -1;
 vector<pair<int, int> > zs;
 vector<string> labels;
 int poolTotal = 0;
-aiCollectZoneScores(target, toThief, thief, zs, labels, poolTotal);
+aiCollectZoneScores(target, toThief, thief, zs, labels, poolTotal, allowJudge);
 if (zs.empty()) return -1;
 int handSize = (int)target->handCards.size();
 bool allyTarget = (thief != NULL && thief != target && aiIsAlly(thief, target));
@@ -331,12 +333,12 @@ if (zs[best].second < 0) return rng.below(handSize);
 return zs[best].second;
 }
 
-// AI 是否发动【寒冰剑】：伤害收益 vs 用记牌器估算的"弃对手两张牌"收益
+// AI 是否发动【寒冰剑】：伤害收益 vs 用记牌器估算的"弃对手两张牌"收益（官方 FAQ：仅计手牌/装备区）
 bool Game::aiShouldUseHanbing(Player* current, Player* opponent, int realDmg) {
 vector<pair<int, int> > zs;
 vector<string> labels;
 int poolTotal = 0;
-aiCollectZoneScores(opponent, false, current, zs, labels, poolTotal);
+aiCollectZoneScores(opponent, false, current, zs, labels, poolTotal, false);
 sort(zs.rbegin(), zs.rend());
 int first = zs.empty() ? 0 : zs[0].first;
 int second = (zs.size() > 1) ? zs[1].first : 0;

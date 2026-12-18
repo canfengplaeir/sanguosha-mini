@@ -313,9 +313,9 @@ current->fanjianUsed = false;     // 【周瑜·反间】
 current->jijiangTried = false;    // 【刘备·激将】AI 每回合只尝试一次
 current->aiTriedMask = 0;         // AI 主动技能每回合各尝试一次
 judgePhase(current, opponent);
-// [修复3] 判定阶段闪电致死时，立即结束回合
-if (current->isDead) {
-cout << "<< " << current->name << " 已阵亡，回合终止。" << endl;
+// [修复3] 判定阶段闪电致死（含铁索传导令身份局主公阵亡）时，立即结束回合
+if (current->isDead || (isIdentityMode() && mode != NULL && mode->isGameOver(this))) {
+cout << "<< " << current->name << " 的回合终止。" << endl;
 return;
 }
 if (!skipDrawPhase) {
@@ -432,8 +432,8 @@ discardPile.push_back(physicalCard(judgeCard));
 DamageSourceGuard dsg(this, NULL); // 闪电是无来源伤害（不触发刚烈/反馈）
 current->takeDamage(3, ELEM_THUNDER);
 }
-// [修复3] 闪电致死，停止后续判定
-if (current->isDead) return;
+// [修复3] 闪电致死或身份局主公因连环传导阵亡，立即停止后续判定
+if (current->isDead || (isIdentityMode() && mode != NULL && mode->isGameOver(this))) return;
 } else {
 current->judgeArea.erase(current->judgeArea.begin() + i);
 Player* recv = findShandianReceiver(this, current);

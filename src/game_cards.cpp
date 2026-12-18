@@ -6,10 +6,18 @@ using namespace std;
 // 【杀】命中结算：含全部武器/防具效果
 // shaColor：0=黑色 1=红色 2=无色（丈八蛇矛一红一黑为无色杀，不受【仁王盾】影响）
 // shaAttr：0普通 1火 2雷（【藤甲】/属性传导判定）
-void Game::shaStrike(Player* current, Player* opponent, int shaColor, bool jiuBonus, int shaAttr, const Card* srcCard) {
+void Game::shaStrike(Player* current, Player* opponent, int shaColor, bool jiuBonus, int shaAttr, const Card* srcCard,
+std::vector<Player*>* shaTargets) {
 if (current != NULL) current->usedShaThisTurn = true; // 【吕蒙·克己】：使用过【杀】即不能发动克己
 if (current != NULL && opponent != NULL) recordPublicAction(current, opponent, -4); // 公开对目标使用【杀】
 // ==================== 【大乔·流离】：成为【杀】的目标时，可弃置一张牌将【杀】转移给攻击范围内的另一名角色 ====================
+// 同一张【杀】已指定的目标集合（主目标 + 方天画戟额外目标 + 之前流离得到的新目标）：
+// 官方 FAQ：流离的转移目标必须是“除使用者外，不是此【杀】目标”的角色，不能转移给已被同一张【杀】指定的角色
+std::vector<Player*> designated;
+if (shaTargets != NULL) designated = *shaTargets;
+bool opponentListed = false;
+for (size_t k = 0; k < designated.size(); ++k) if (designated[k] == opponent) { opponentListed = true; break; }
+if (!opponentListed && opponent != NULL) designated.push_back(opponent);
 int liuliGuard = 0;
 while (opponent != NULL && !opponent->isDead && opponent->general != NULL
 && opponent->general->hasLiuli() && current != NULL && !current->isDead && liuliGuard++ < 4) {
@@ -21,14 +29,29 @@ if (hs + eqCnt == 0) break; // 无牌可弃，无法发动【流离】
 // 因此先按“某张弃牌 r 弃置后仍可转移给哪些角色”计算合法目标，再选牌/选目标，
 // 避免先按原武器范围选目标、再弃武器造成越范围转移的非法结算。
 auto liuliTargetsAfter = [&](int r) -> vector<Player*> {
-bool discardsWeapon = (opponent->hasWeapon() && r == hs); // 武器是装备区第一个（编号 hs）
+bool discardsWeapon = (opponent->hasWeapon() && r == equipZoneIndex(opponent, 0));
+bool discardsOffMount = (opponent->hasOffMount() && r == equipZoneIndex(opponent, 2));
 int range = discardsWeapon ? 1 : attackRange(opponent);
 vector<Player*> ts;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
 Player* q = seatOrder[i];
 if (q == NULL || q->isDead || q == opponent || q == current) continue;
+bool alreadyTarget = false;
+for (size_t k = 0; k < designated.size(); ++k) {
+if (designated[k] == q) { alreadyTarget = true; break; }
+}
+if (alreadyTarget) continue; // 同一张【杀】已指定的其他目标不能成为流离的转移目标
 if (kongchengBlocks(q)) continue;
-if (distanceBetween(opponent, q) <= range) ts.push_back(q);
+int dist = distanceBetween(opponent, q);
+if (discardsOffMount) {
+dist = seatDistance(opponent, q);
+if (opponent->general != NULL) dist += opponent->general->distMod();
+dist += opponent->distMod + q->defDistMod;
+if (q->hasDefMount()) dist += 1;
+if (mode != NULL) dist += mode->distanceBonus();
+if (dist < 1) dist = 1;
+}
+if (dist <= range) ts.push_back(q);
 }
 return ts;
 };
@@ -82,6 +105,8 @@ cout << "AI 决策(流离)：弃置一张牌，把 " << current->name << " 的�
 discardOwnCardAt(opponent, bestR);
 Player* old = opponent;
 opponent = dest;
+designated.push_back(dest);
+if (shaTargets != NULL) shaTargets->push_back(dest);
 cout << "  " << old->name << " 发动【流离】，将【杀】转移给 " << opponent->name << "！" << endl;
 continue;
 }
@@ -144,6 +169,8 @@ dest = tCands[ch - 1];
 }
 Player* old = opponent;
 opponent = dest;
+designated.push_back(dest);
+if (shaTargets != NULL) shaTargets->push_back(dest);
 cout << "  " << old->name << " 发动【流离】，将【杀】转移给 " << opponent->name << "！" << endl;
 }
 // 【空城】锁定技：没有手牌的角色不能成为【杀】的目标（此【杀】无效，进入弃牌堆）
@@ -240,26 +267,35 @@ use = confirm(current, "是否弃置两张牌（手牌或装备区里的牌）�
 if (use) {
 bool activated = true;
 if (current->isAI) {
-vector<pair<int, int> > ranked;
+vector<pair<int, int> > ranked; // second: >=0 手牌下标；-1 防具；-2 进攻马；-3 防御马
 for (size_t i = 0; i < current->handCards.size(); ++i) {
 ranked.push_back(make_pair(cardKeepValue(current, current->handCards[i].type), (int)i));
 }
 if (current->hasArmor()) {
-ranked.push_back(make_pair(armorScoreForAI(current, opponent, (CardType)current->armorType()) - 25,
-equipZoneIndex(current, 1)));
+ranked.push_back(make_pair(armorScoreForAI(current, opponent, (CardType)current->armorType()) - 25, -1));
 }
-if (current->hasOffMount()) ranked.push_back(make_pair(35, equipZoneIndex(current, 2)));
-if (current->hasDefMount()) ranked.push_back(make_pair(40, equipZoneIndex(current, 3)));
+if (current->hasOffMount()) ranked.push_back(make_pair(35, -2));
+if (current->hasDefMount()) ranked.push_back(make_pair(40, -3));
 sort(ranked.begin(), ranked.end());
 if (ranked.size() < 2) {
 activated = false;
 cout << "  AI 没有两张可弃的牌，取消发动。" << endl;
 } else {
-int r1 = ranked[0].second, r2 = ranked[1].second;
-if (r1 > r2) swap(r1, r2);
+vector<int> handPicks;
+bool armorPicked = false, offPicked = false, defPicked = false;
+for (int k = 0; k < 2; ++k) {
+int id = ranked[k].second;
+if (id >= 0) handPicks.push_back(id);
+else if (id == -1) armorPicked = true;
+else if (id == -2) offPicked = true;
+else if (id == -3) defPicked = true;
+}
 cout << "  " << current->name << " 发动【贯石斧】，强制命中！" << endl;
-discardOwnCardAt(current, r2);
-discardOwnCardAt(current, r1);
+sort(handPicks.rbegin(), handPicks.rend());
+for (size_t k = 0; k < handPicks.size(); ++k) discardOwnCardAt(current, handPicks[k]);
+if (armorPicked) discardOwnCardAt(current, equipZoneIndex(current, 1));
+if (offPicked) discardOwnCardAt(current, equipZoneIndex(current, 2));
+if (defPicked) discardOwnCardAt(current, equipZoneIndex(current, 3));
 dodged = false;
 }
 } else {
@@ -319,30 +355,70 @@ cout << "  " << current->name << " 放弃发动【贯石斧】，未弃置任何
 }
 }
 }
-// 【青龙偃月刀】：被【闪】抵消后可立刻再出一张【杀】
-int qinglongShaIdx = findEffectiveShaIndex(current, opponent);
-bool qinglongCanSha = current->isAI ? (qinglongShaIdx != -1) : (current->findCard(CARD_SHA) != -1);
-if (dodged && current->weaponType() == CARD_QINGLONG_DAO && qinglongCanSha) {
-bool again = current->isAI ? true : confirm(current, "是否发动【青龙偃月刀】继续出【杀】?");
-if (again) {
+// 【青龙偃月刀】：被【闪】抵消后可立刻再使用一张【杀】追击同一目标
+// （官方 FAQ：可以发动武将技能把牌当【杀】，如【武圣】红色牌/装备区红色牌、【龙胆】【闪】当【杀】；
+//  追击的【杀】不继承【酒】增伤、不计入本回合【杀】次数；对方有【仁王盾】/【藤甲】时只列出能生效的牌）
+if (dodged && current->weaponType() == CARD_QINGLONG_DAO && !kongchengBlocks(opponent)) {
+int hsNow = (int)current->handCards.size();
+auto qinglongUsable = [&](int r, Card& out, bool& converted) -> bool {
+if (!ownCardAt(current, r, out)) return false;
+converted = false;
+int color = out.red ? 1 : 0;
+int attr = out.attr;
+if (out.type != CARD_SHA) {
+if (current->general == NULL || !current->general->canActAsSha(out)) return false;
+if (r >= hsNow && !current->general->canConvertFromEquip()) return false;
+converted = true;
+attr = ELEM_NONE; // 转化【杀】为普通杀（颜色取原牌）
+}
+if (opponent->armorType() == CARD_RENWANG_DUN && color == 0) return false;
+if (opponent->armorType() == CARD_TENGJIA && attr == ELEM_NONE) return false;
+return true;
+};
+vector<int> qOpts;
+for (int r = 0; r < ownCardCount(current); ++r) {
+Card qc; bool conv = false;
+if (qinglongUsable(r, qc, conv)) qOpts.push_back(r);
+}
+if (!qOpts.empty()) {
 int si = -1;
 if (current->isAI) {
-si = qinglongShaIdx;
-} else {
-vector<int> shaIdxs;
-for (size_t i = 0; i < current->handCards.size(); ++i) {
-if (current->handCards[i].type == CARD_SHA) shaIdxs.push_back((int)i);
+int bestVal = 100000;
+for (size_t k = 0; k < qOpts.size(); ++k) {
+int r = qOpts[k];
+Card qc; bool conv = false;
+qinglongUsable(r, qc, conv);
+// 龙胆：把【闪】当【杀】追击时至少留一张【闪】防御（对手残血可斩杀时例外）
+if (conv && qc.type == CARD_SHAN && current->countCard(CARD_SHAN) <= 1 && opponent->hp > 2) continue;
+int v = (r < hsNow) ? cardKeepValue(current, qc.type) : 45;
+if (v < bestVal) { bestVal = v; si = r; }
 }
-string tip = "  请选择【青龙偃月刀】要使用的【杀】:";
-if (opponent->armorType() == CARD_RENWANG_DUN) tip = "  请选择【青龙偃月刀】要使用的【杀】（对方装备【仁王盾】，黑色【杀】无效）:";
-si = playerPickHandCard(current, shaIdxs, tip, true);
+} else {
+bool again = confirm(current, "是否发动【青龙偃月刀】继续出【杀】?");
+if (again) {
+cout << "  【青龙偃月刀】请选择要继续使用的【杀】:" << endl;
+for (size_t k = 0; k < qOpts.size(); ++k) {
+Card qc; bool conv = false;
+qinglongUsable(qOpts[k], qc, conv);
+cout << "   " << (k + 1) << ". " << cardLabel(qc);
+if (conv) cout << " ← 【" << current->general->convertTag() << "】转化";
+if (qOpts[k] >= hsNow) cout << "（装备区）";
+cout << endl;
+}
+cout << "   0. 不发动" << endl << "  输入: ";
+int pick = 0; bool qeof = false;
+if (menuReadChoice(0, (int)qOpts.size(), pick, qeof) && pick > 0) si = qOpts[pick - 1];
+}
 }
 if (si != -1) {
-Card qc = current->handCards[si];
-current->takeHandCardAt(si, true);
-cout << current->name << " 发动【青龙偃月刀】，再次对 " << opponent->name
-<< " 使用了" << cardLabel(qc) << "！" << endl;
-shaStrike(current, opponent, qc.red ? 1 : 0, false, qc.attr, &qc);
+Card qc; bool conv = false;
+qinglongUsable(si, qc, conv);
+if (si < hsNow) current->takeHandCardAt(si, true);
+else takeOwnCardAt(current, si, true, false);
+cout << current->name << " 发动【青龙偃月刀】";
+if (conv) cout << "发动【" << current->general->convertTag() << "】，将" << cardLabel(qc) << " 当【杀】";
+cout << "，再次对 " << opponent->name << " 使用了【杀】！" << endl;
+shaStrike(current, opponent, qc.red ? 1 : 0, false, conv ? ELEM_NONE : qc.attr, &qc);
 return; // armorGuard 析构时自动恢复 ignoreArmorNow
 }
 cout << "  " << current->name << " 放弃发动【青龙偃月刀】。" << endl;
@@ -363,8 +439,8 @@ if (current->weaponType() == CARD_GUDING_DAO && opponent->handCards.empty()) {
 cout << "  【古锭刀】目标没有手牌，伤害+1！" << endl;
 dmg += 1;
 }
-// 【寒冰剑】：可改为弃置目标两张牌
-if (current->weaponType() == CARD_HANBING_JIAN && opponent->totalCards() >= 1) {
+// 【寒冰剑】：防止此伤害，改为依次弃置目标至多两张牌（官方 FAQ：仅限手牌或装备区，不能弃置判定区；不触发受伤技能）
+if (current->weaponType() == CARD_HANBING_JIAN && ownCardCount(opponent) >= 1) {
 // 应对【白银狮子】：实际伤害会被锁1，斩杀线按1点计算
 int realDmg = (!ignoreArmor && opponent->armorType() == CARD_BAIYIN_SHI && dmg > 1) ? 1 : dmg;
 bool use = current->isAI ? aiShouldUseHanbing(current, opponent, realDmg)
@@ -372,12 +448,12 @@ bool use = current->isAI ? aiShouldUseHanbing(current, opponent, realDmg)
 if (use) {
 cout << "  【寒冰剑】放弃伤害，改为弃置 " << opponent->name << " 两张牌！" << endl;
 for (int k = 0; k < 2; ++k) {
-if (opponent->totalCards() == 0) break;
+if (ownCardCount(opponent) == 0) break;
 int pick = -1;
 if (current->isAI) {
-pick = aiPickTargetZone(opponent, false, current);
+pick = aiPickTargetZone(opponent, false, current, false);
 } else {
-pick = playerPickTargetZone(opponent, "  【寒冰剑】请选择要弃置对手的哪一张牌:");
+pick = playerPickTargetZone(opponent, "  【寒冰剑】请选择要弃置对手的哪一张牌:", false);
 }
 if (pick == -1 || !takeCardByIndex(opponent, pick, false, NULL)) break;
 }
@@ -551,10 +627,16 @@ cout << endl;
 }
 bool jiuBonus = current->isJiuActive;
 if (jiuBonus) current->isJiuActive = false;
-for (size_t i = 0; i < shaTargets.size(); ++i) {
+// 同一张【杀】的全部目标共享已指定集合（流离转移出的新目标会追加到 shaTargets，不重复结算）
+size_t shaTargetCount = shaTargets.size();
+for (size_t i = 0; i < shaTargetCount; ++i) {
 Player* t = shaTargets[i];
 if (t == NULL || t->isDead) continue;
-shaStrike(current, t, redSha ? 1 : 0, jiuBonus, shaAttr, &shaCard);
+shaStrike(current, t, redSha ? 1 : 0, jiuBonus, shaAttr, &shaCard, &shaTargets);
+if (isIdentityMode() && mode != NULL && mode->isGameOver(this)) {
+cout << "  【身份局】胜负已分，中止此【杀】后续目标结算。" << endl;
+break;
+}
 }
 }
 
@@ -684,13 +766,20 @@ for (size_t i = 0; i < shaTargets.size(); ++i) { if (i > 0) cout << "、"; cout 
 cout << endl;
 }
 // 【杀】是基本牌，不参与【无懈可击】结算
-// 【酒】只强化本回合打出的下一张【杀】，出杀时即消耗，被闪避也不会留给后续杀
+// 【酒】只强化本回合打出的下一张【杀】，出杀时即消耗，被闪避也不会留给后续杀；
+// 方天画戟多目标时每个目标都获得同一张【杀】的【酒】增伤
 bool jiuBonus = current->isJiuActive;
 if (jiuBonus) current->isJiuActive = false;
-for (size_t i = 0; i < shaTargets.size(); ++i) {
+// 同一张【杀】的全部目标共享已指定集合（流离转移出的新目标会追加到 shaTargets，不重复结算）
+size_t shaTargetCount = shaTargets.size();
+for (size_t i = 0; i < shaTargetCount; ++i) {
 Player* t = shaTargets[i];
 if (t == NULL || t->isDead) continue;
-shaStrike(current, t, redSha ? 1 : 0, jiuBonus, shaAttr, &shaCard);
+shaStrike(current, t, redSha ? 1 : 0, jiuBonus, shaAttr, &shaCard, &shaTargets);
+if (isIdentityMode() && mode != NULL && mode->isGameOver(this)) {
+cout << "  【身份局】胜负已分，中止此【杀】后续目标结算。" << endl;
+break;
+}
 }
 }
 
@@ -886,6 +975,11 @@ DamageSourceGuard dsg(this, current);
 t->takeDamage(1);
 hasDamageCard = false;
 }
+// 身份局：主公阵亡后胜负已分，立即中止后续目标结算（官方：主公阵亡游戏立即结束）
+if (isIdentityMode() && mode != NULL && mode->isGameOver(this)) {
+cout << "  【身份局】胜负已分，中止【南蛮入侵】后续结算。" << endl;
+break;
+}
 }
 }
 
@@ -914,6 +1008,11 @@ currentDamageCard = c; hasDamageCard = true; // 【奸雄】伤害牌为【万�
 DamageSourceGuard dsg(this, current);
 t->takeDamage(1);
 hasDamageCard = false;
+}
+// 身份局：主公阵亡后胜负已分，立即中止后续目标结算
+if (isIdentityMode() && mode != NULL && mode->isGameOver(this)) {
+cout << "  【身份局】胜负已分，中止【万箭齐发】后续结算。" << endl;
+break;
 }
 }
 }

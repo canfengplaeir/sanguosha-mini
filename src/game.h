@@ -231,8 +231,8 @@ int estimateResponse(Player* self, Player* opponent, CardType need);
 int estimateResponseAtLeast(Player* self, Player* opponent, CardType need, int k);
 int aiHandExpectedValue(Player* target, bool toThief, Player* thief, int &poolTotal);
 void aiCollectZoneScores(Player* target, bool toThief, Player* thief,
-std::vector<std::pair<int, int> > &zs, std::vector<std::string> &labels, int &poolTotal);
-int aiPickTargetZone(Player* target, bool toThief, Player* thief);
+std::vector<std::pair<int, int> > &zs, std::vector<std::string> &labels, int &poolTotal, bool allowJudge = true);
+int aiPickTargetZone(Player* target, bool toThief, Player* thief, bool allowJudge = true);
 bool aiShouldUseHanbing(Player* current, Player* opponent, int realDmg);
 bool aiShouldDuel(Player* current, Player* opponent, int pSha);
 // —— 标准版扩展武将 AI 加强 ——
@@ -244,7 +244,7 @@ void aiPlayPhase(Player* current, Player* opponent);
 int playerPickHandCard(Player* p, const std::vector<int>& candidates, const std::string& prompt, bool allowCancel);
 bool playerPickTwoHandCards(Player* p, const std::string& title, int &first, int &second);
 int playerPickTypeCard(Player* p, CardType t, const std::string& title, bool allowCancel);
-int playerPickTargetZone(Player* target, const std::string& title);
+int playerPickTargetZone(Player* target, const std::string& title, bool allowJudge = true);
 int estimateHuogong(Player* self, Player* opponent, int &matchedPool, int &poolTotal);
 int aiPickRevealIndex(Player* target, Player* attacker);
 void discardPhase(Player* current);
@@ -264,7 +264,9 @@ bool takeOneCardFrom(Player* target, bool toThief, Player* thief);
 bool aiTakeOneCardFrom(Player* target, bool toThief, Player* thief);
 void equipCard(Player* p, int handIdx);
 void equipMenu(Player* current);
-void shaStrike(Player* current, Player* opponent, int shaColor, bool jiuBonus, int shaAttr, const Card* srcCard = NULL);
+// shaTargets：同一张【杀】已指定的全部目标（方天画戟多目标时由调用方传入；流离会追加转移出的新目标）
+void shaStrike(Player* current, Player* opponent, int shaColor, bool jiuBonus, int shaAttr, const Card* srcCard = NULL,
+std::vector<Player*>* shaTargets = NULL);
 void useZhangba(Player* current, Player* opponent);
 std::vector<int> collectConvertSha(Player* p);
 void useShaWithCard(Player* current, Player* opponent, int idx, const std::string& skillTag);
