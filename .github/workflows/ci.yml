@@ -117,9 +117,9 @@ jobs:
 
   release:
     name: 发布 GitHub Release
-    needs: [linux, macos, windows-mingw]
-    # 以 Linux + Windows 构建测试通过为准：macOS runner 偶发长时间排队被取消时，
-    # 不阻塞 Windows/Linux 产物发布；macOS 成功后由 attach-macos 补传其产物。
+    needs: [linux, windows-mingw]
+    # 以 Linux + Windows 构建测试通过为准，不等待 macOS runner（避免其排队阻塞发布）：
+    # macOS 成功后由 attach-macos 独立补传其产物；若 macOS 长时间排队被取消，Windows/Linux 照常发布。
     if: >-
       always() &&
       github.event_name != 'pull_request' &&
