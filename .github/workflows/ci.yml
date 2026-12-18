@@ -39,9 +39,12 @@ jobs:
       - name: Package (Linux x86_64)
         if: matrix.compiler == 'gcc'
         run: |
-          mkdir -p dist
-          tar -czf dist/sanguosha-mini-linux-x86_64.tar.gz \
-            -C build-release sgs sgs_selftest smoke_test README.md build-guide.txt CONTRIBUTING.md
+          mkdir -p dist/stage
+          cp build-release/sgs build-release/sgs_selftest build-release/smoke_test dist/stage/
+          cp README.md build-guide.txt CONTRIBUTING.md dist/stage/
+          tar -czf dist/sanguosha-mini-linux-x86_64.tar.gz -C dist/stage \
+            sgs sgs_selftest smoke_test README.md build-guide.txt CONTRIBUTING.md
+          rm -rf dist/stage
       - name: Upload artifact (Linux x86_64)
         if: matrix.compiler == 'gcc'
         uses: actions/upload-artifact@v4
@@ -62,10 +65,13 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: Package (macOS)
         run: |
-          mkdir -p dist
+          mkdir -p dist/stage
+          cp build/sgs build/sgs_selftest build/smoke_test dist/stage/
+          cp README.md build-guide.txt CONTRIBUTING.md dist/stage/
           ARCH="$(uname -m)"
-          tar -czf "dist/sanguosha-mini-macos-${ARCH}.tar.gz" \
-            -C build sgs sgs_selftest smoke_test README.md build-guide.txt CONTRIBUTING.md
+          tar -czf "dist/sanguosha-mini-macos-${ARCH}.tar.gz" -C dist/stage \
+            sgs sgs_selftest smoke_test README.md build-guide.txt CONTRIBUTING.md
+          rm -rf dist/stage
       - name: Upload artifact (macOS)
         uses: actions/upload-artifact@v4
         with:
@@ -97,10 +103,11 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: Package (Windows x64)
         run: |
-          mkdir -p dist
-          zip -r dist/sanguosha-mini-windows-x64.zip \
-            build/sgs.exe build/sgs_selftest.exe build/smoke_test.exe \
-            README.md build-guide.txt CONTRIBUTING.md
+          mkdir -p dist/stage
+          cp build/sgs.exe build/sgs_selftest.exe build/smoke_test.exe dist/stage/
+          cp README.md build-guide.txt CONTRIBUTING.md dist/stage/
+          (cd dist/stage && zip -r ../sanguosha-mini-windows-x64.zip .)
+          rm -rf dist/stage
       - name: Upload artifact (Windows x64)
         uses: actions/upload-artifact@v4
         with:
