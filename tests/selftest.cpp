@@ -498,6 +498,8 @@ bool predWusheng(General* g) { return g->convertTag() == "武圣"; }
 bool predLiuli(General* g) { return g->hasLiuli(); }
 bool predGanglie(General* g) { return g->isGanglie(); }
 bool predFankui(General* g) { return g->isFankui(); }
+bool predFanjian(General* g) { return g->isFanjian(); }
+bool predYingzi(General* g) { return g->hasYingzi(); }
 
 bool containsPlayer(const std::vector<Player*>& v, Player* p) {
     for (size_t i = 0; i < v.size(); ++i) if (v[i] == p) return true;
@@ -1432,6 +1434,157 @@ int runVerify() {
         vr.check(g2.p1->handCards.size() == 1 && g2.p1->handCards[0].type == CARD_TAO,
                  "fangtian: remaining hand card kept");
         vr.check(g2.validateInvariants(&err), "fangtian non-last invariants: " + err);
+    }
+    { // 周瑜：英姿 / 反间（注册表 + 标准池 + AI/玩家分支 + 快照状态 + 边界）
+        // (a) 注册表与标将池
+        General* zy = findGeneral(predFanjian);
+        vr.check(zy != NULL, "Zhou Yu exists in registry");
+        if (zy != NULL) {
+            vr.check(zy == findGeneral(predYingzi), "Zhou Yu owns both Yingzi and Fanjian");
+            vr.check(zy->inStandardPool(), "Zhou Yu is in standard general pool");
+            vr.check(GeneralPoolRegistry::standard()->size() == GeneralRegistry::count() - 1,
+                     "standard pool contains all named generals (None excluded)");
+            vr.check(zy->name() == "周瑜" && zy->maxHp() == 3 && zy->faction() == 3,
+                     "Zhou Yu metadata (name/hp/faction)");
+            vr.check(zy->activeSkillKey() == "f" && zy->activeSkillName() == "反间",
+                     "Zhou Yu active skill key/name");
+        }
+        // (b) 英姿：AI 摸牌阶段额外摸 1 张
+        {
+            Game g(0x530);
+            General* zy2 = findGeneral(predYingzi);
+            vr.check(zy2 != NULL, "Yingzi general exists");
+            if (zy2 != NULL) {
+                g.p1->setGeneral(zy2);
+                g.p1->isAI = true;
+                g.p2->isAI = true;
+                g.p1->handCards.clear();
+                size_t drawnBefore = g.drawPile.size();
+                {
+                    ScopedCoutCapture cap;
+                    bool took = zy2->onDrawPhase(g.p1, g.p2);
+                    vr.check(took, "Yingzi: onDrawPhase takes over draw phase");
+                    vr.check(cap.text().find("英姿") != std::string::npos, "Yingzi: AI decision logged");
+                }
+                vr.check(g.p1->handCards.size() == 3 && g.p1->totalDrawn == 3,
+                         "Yingzi: draws 3 cards instead of 2");
+                vr.check(g.drawPile.size() == drawnBefore - 3, "Yingzi: draw pile decreased by 3");
+                string err;
+                vr.check(g.validateInvariants(&err), "Yingzi invariants: " + err);
+            }
+        }
+        // (c) 反间（AI）：目标按多数花色选（黑桃），周瑜给红桃牌 → 花色不匹配造成 1 点伤害
+        {
+            Game g(0x531);
+            General* zy3 = findGeneral(predFanjian);
+            vr.check(zy3 != NULL, "Fanjian general exists");
+            if (zy3 != NULL) {
+                g.p1->setGeneral(zy3);
+                g.p1->isAI = true;
+                g.p2->isAI = true;
+                g.p1->handCards.clear();
+                g.p2->handCards.clear();
+                Card spade = takeCardMatching(g, [](const Card& c) { return c.suit == SUIT_SPADE && c.type == CARD_SHA; });
+                Card heart = takeCardMatching(g, [](const Card& c) { return c.suit == SUIT_HEART && c.type == CARD_TAO; });
+                vr.check(spade.uid > 0 && heart.uid > 0, "Fanjian AI setup cards found");
+                g.p1->gainCard(spade, true);
+                g.p1->gainCard(heart, true);
+                int hp2 = g.p2->hp;
+                bool used = false;
+                {
+                    ScopedCoutCapture cap;
+                    used = g.useFanjianSkill(g.p1);
+                    string out = cap.text();
+                    vr.check(used, "Fanjian AI: skill used");
+                    vr.check(out.find("AI 决策(反间)") != std::string::npos, "Fanjian AI: decision logged");
+                    vr.check(out.find("花色不吻合") != std::string::npos, "Fanjian AI: mismatch damage logged");
+                }
+                vr.check(g.p2->hp == hp2 - 1, "Fanjian AI: target takes 1 damage on suit mismatch");
+                vr.check(g.p1->fanjianUsed, "Fanjian: usage flag set");
+                vr.check(g.p1->handCards.size() == 1 && samePhysicalCard(g.p1->handCards[0], spade),
+                         "Fanjian AI: gives lowest-value off-suit card (heart Tao), keeps spade Sha");
+                vr.check(g.p2->handCards.size() == 1 && samePhysicalCard(g.p2->handCards[0], heart),
+                         "Fanjian AI: target gains and reveals the given card");
+                vr.check(g.p1->knownOppHand.size() == 1 && g.p1->knownOppOwner.size() == 1
+                         && g.p1->knownOppOwner[0] == g.p2 && samePhysicalCard(g.p1->knownOppHand[0], heart),
+                         "Fanjian: source remembers revealed card in target hand");
+                {
+                    ScopedCoutCapture cap;
+                    vr.check(!g.useFanjianSkill(g.p1), "Fanjian: cannot use twice in a turn");
+                }
+                g.p1->fanjianUsed = false; // 模拟下回合重置
+                string err;
+                vr.check(g.validateInvariants(&err), "Fanjian AI invariants: " + err);
+                g.p1->fanjianUsed = true;
+                std::string snap = g.saveSnapshot();
+                Game g2(0);
+                vr.check(g2.loadSnapshot(snap, &err), "Fanjian snapshot loads: " + err);
+                vr.check(g2.p1->fanjianUsed, "Fanjian snapshot restores fanjianUsed");
+                vr.check(g2.saveSnapshot() == snap, "Fanjian snapshot round-trip stable");
+                vr.check(g2.p1->knownOppHand.size() == 1 && g2.p1->knownOppOwner.size() == 1
+                         && g2.p1->knownOppOwner[0] == g2.p2, "Fanjian snapshot restores reveal memory");
+            }
+        }
+        // (d) 反间（玩家驱动）：目标选黑桃，周瑜交出黑桃杀 → 花色吻合不造成伤害
+        {
+            Game g(0x532);
+            General* zy4 = findGeneral(predFanjian);
+            vr.check(zy4 != NULL, "Fanjian general exists (player path)");
+            if (zy4 != NULL) {
+                g.p1->setGeneral(zy4);
+                g.p1->isAI = false;
+                g.p2->isAI = true;
+                g.p1->handCards.clear();
+                g.p2->handCards.clear();
+                Card spade = takeCardMatching(g, [](const Card& c) { return c.suit == SUIT_SPADE && c.type == CARD_SHA; });
+                Card heart = takeCardMatching(g, [](const Card& c) { return c.suit == SUIT_HEART && c.type == CARD_TAO; });
+                vr.check(spade.uid > 0 && heart.uid > 0, "Fanjian player setup cards found");
+                g.p1->gainCard(spade, true);
+                g.p1->gainCard(heart, true);
+                int hp2 = g.p2->hp, hp1 = g.p1->hp;
+                std::vector<InputAction> acts;
+                acts.push_back(InputAction{0, 1, ""});
+                acts.push_back(InputAction{0, 1, ""});
+                ReplayInput in(acts);
+                ScopedConsoleInput inputGuard(&in);
+                bool used = false;
+                {
+                    ScopedCoutCapture cap;
+                    used = g.useFanjianSkill(g.p1);
+                    string out = cap.text();
+                    vr.check(used, "Fanjian player path: used with scripted choices");
+                    vr.check(out.find("花色吻合") != std::string::npos, "Fanjian player path: match logged");
+                    vr.check(out.find("不造成伤害") != std::string::npos, "Fanjian match: no damage logged");
+                }
+                vr.check(g.p2->hp == hp2 && g.p1->hp == hp1, "Fanjian match: no damage dealt");
+                vr.check(g.p2->handCards.size() == 1 && samePhysicalCard(g.p2->handCards[0], spade),
+                         "Fanjian match: target gains matching-suit card");
+                vr.check(g.p1->handCards.size() == 1 && samePhysicalCard(g.p1->handCards[0], heart),
+                         "Fanjian match: source keeps other card");
+                string err;
+                vr.check(g.validateInvariants(&err), "Fanjian player invariants: " + err);
+            }
+        }
+        // (e) 边界：没有手牌无法发动，且不置位
+        {
+            Game g(0x533);
+            General* zy5 = findGeneral(predFanjian);
+            if (zy5 != NULL) {
+                g.p1->setGeneral(zy5);
+                g.p1->isAI = true;
+                g.p2->isAI = true;
+                g.p1->handCards.clear();
+                bool used = true;
+                {
+                    ScopedCoutCapture cap;
+                    used = g.useFanjianSkill(g.p1);
+                }
+                vr.check(!used, "Fanjian: cannot use without hand cards");
+                vr.check(!g.p1->fanjianUsed, "Fanjian: flag stays false when rejected");
+                string err;
+                vr.check(g.validateInvariants(&err), "Fanjian no-hand invariants: " + err);
+            }
+        }
     }
     // 3) 同种子同策略重放：输出与终局逐字节一致
     for (int m = 0; m < ModeRegistry::count(); ++m) {
