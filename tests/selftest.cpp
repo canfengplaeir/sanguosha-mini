@@ -119,6 +119,8 @@ const char* modeKey(int idx) {
     case 0: return "duel";
     case 1: return "barrage";
     case 2: return "team";
+    case 3: return "identity5";
+    case 4: return "identity8";
     default: return "unknown";
     }
 }
@@ -127,6 +129,8 @@ int modeFromKey(const string& key) {
     if (key == "duel" || key == "1") return 0;
     if (key == "barrage" || key == "2") return 1;
     if (key == "team" || key == "3") return 2;
+    if (key == "identity5" || key == "id5" || key == "4") return 3;
+    if (key == "identity8" || key == "id8" || key == "5") return 4;
     return -1;
 }
 
@@ -788,7 +792,7 @@ int runVerify() {
         }
     }
     // 2c) 快照恢复等价（变形测试）：回合边界快照 → 恢复到全新 Game → 续跑，输出必须与不中断整局逐字节一致
-    for (int m = 0; m < 3; ++m) {
+    for (int m = 0; m < ModeRegistry::count(); ++m) {
         uint64_t seed = deriveSeed(0x5A17C0DEULL, (uint64_t)(m + 1));
         std::string full, ferr;
         bool fok = runGameCaptured(seed, m, false, full, ferr);
@@ -1197,7 +1201,7 @@ int runVerify() {
         }
     }
     { // 脚本输入录制/回放 + delta-debug 自动缩小
-        for (int m = 0; m < 3; ++m) {
+        for (int m = 0; m < ModeRegistry::count(); ++m) {
             uint64_t seed = deriveSeed(0x5EED1234ULL, (uint64_t)(m + 1));
             std::vector<InputAction> acts;
             string t1, e1, t2, e2;
@@ -1233,8 +1237,204 @@ int runVerify() {
         }
         vr.check(keptZ && kept5, "shrinkActions: preserves exactly the triggering actions");
     }
+    { // 身份局：5 人 / 8 人身份分配、同阵营判定、多人群体锦囊与结算
+        // (a) 5 人身份局座位/身份/体力上限
+        Game g(0x520);
+        g.modePreset = true;
+        g.setMode(ModeRegistry::get(3));
+        {
+            ScopedCoutCapture cap;
+            g.setupIdentitySeats();
+            g.assignIdentities(5, 1);
+        }
+        vr.check(g.seatCount() == 5, "identity5: 5 seats created");
+        vr.check(g.p1->isLord && g.p1->identity == ID_LORD, "identity5: seat 1 is lord");
+        vr.check(g.p1->maxHp == g.p1->general->maxHp() + 1, "identity5: lord maxHp +1");
+        int cntLord = 0, cntLoyal = 0, cntRebel = 0, cntRene = 0;
+        for (int i = 0; i < g.seatCount(); ++i) {
+            Player* p = g.seatAt(i);
+            if (p == NULL) continue;
+            if (p->identity == ID_LORD) cntLord++;
+            else if (p->identity == ID_LOYALIST) cntLoyal++;
+            else if (p->identity == ID_REBEL) cntRebel++;
+            else if (p->identity == ID_RENEGADE) cntRene++;
+        }
+        vr.check(cntLord == 1 && cntLoyal == 1 && cntRebel == 2 && cntRene == 1,
+                 "identity5: 1 lord, 1 loyalist, 2 rebels, 1 renegade");
+        vr.check(g.identityWinner() == IDW_NONE, "identity5: game not over at start");
+        // 5 人身份同阵营关系
+        Player* loyal = NULL; Player* rebel1 = NULL; Player* rebel2 = NULL; Player* rene = NULL;
+        for (int i = 0; i < g.seatCount(); ++i) {
+            Player* p = g.seatAt(i);
+            if (p->identity == ID_LOYALIST) loyal = p;
+            else if (p->identity == ID_REBEL) { if (!rebel1) rebel1 = p; else rebel2 = p; }
+            else if (p->identity == ID_RENEGADE) rene = p;
+        }
+        vr.check(loyal != NULL && rebel1 != NULL && rebel2 != NULL && rene != NULL, "identity5: roles found");
+        if (loyal && rebel1 && rebel2 && rene) {
+            vr.check(g.sameTeam(g.p1, loyal), "identity: lord and loyalist same side");
+            vr.check(!g.sameTeam(g.p1, rebel1), "identity: lord and rebel enemies");
+            vr.check(g.sameTeam(rebel1, rebel2), "identity: rebels same side");
+            vr.check(!g.sameTeam(rene, g.p1) && !g.sameTeam(rene, rebel1) && !g.sameTeam(loyal, rene),
+                     "identity: renegade is alone");
+        }
+        string ierr;
+        vr.check(g.validateInvariants(&ierr), "identity5 setup invariants: " + ierr);
+        // (b) 身份局群体锦囊命中除使用者外全部角色
+        for (int i = 0; i < g.seatCount(); ++i) { Player* p = g.seatAt(i); if (p) p->isAI = true; }
+        g.p1->handCards.clear();
+        Card nm = takeCardMatching(g, [](const Card& c) { return c.type == CARD_NANMANRUQIN; });
+        vr.check(nm.uid > 0, "identity5: Nanman card found");
+        g.p1->gainCard(nm, true);
+        int hpBefore[5];
+        for (int i = 0; i < 5; ++i) hpBefore[i] = g.seatAt(i)->hp;
+        {
+            ScopedCoutCapture cap;
+            g.useNanman(g.p1, g.seatAt(1));
+        }
+        for (int i = 1; i < 5; ++i) {
+            vr.check(g.seatAt(i)->hp == hpBefore[i] - 1,
+                     "identity5 Nanman hits seat " + std::to_string(i + 1));
+        }
+        vr.check(g.p1->hp == hpBefore[0], "identity5 Nanman does not hit user");
+        vr.check(g.validateInvariants(&ierr), "identity5 Nanman invariants: " + ierr);
+        // (c) 身份局桃园结义回复所有存活角色
+        for (int i = 0; i < g.seatCount(); ++i) {
+            Player* p = g.seatAt(i);
+            if (p == NULL || p->isDead) continue;
+            p->hp = p->maxHp - 1;
+        }
+        Card ty = takeCardMatching(g, [](const Card& c) { return c.type == CARD_TAOYUAN; });
+        vr.check(ty.uid > 0, "identity5: Taoyuan card found");
+        g.p1->gainCard(ty, true);
+        {
+            ScopedCoutCapture cap;
+            g.useTaoyuan(g.p1, g.seatAt(1));
+        }
+        for (int i = 0; i < g.seatCount(); ++i) {
+            Player* p = g.seatAt(i);
+            if (p != NULL && !p->isDead) vr.check(p->hp == p->maxHp, "identity5 Taoyuan heals seat " + std::to_string(i + 1));
+        }
+        vr.check(g.validateInvariants(&ierr), "identity5 Taoyuan invariants: " + ierr);
+    }
+    { // 身份局胜负判定口径（主公存活清场 / 主公阵亡 / 仅剩内奸 / 同归于尽）
+        Game g(0x525);
+        g.setMode(ModeRegistry::get(3));
+        {
+            ScopedCoutCapture cap;
+            g.setupIdentitySeats();
+            g.assignIdentities(5, 1);
+        }
+        Player* rebel = NULL; Player* rene = NULL;
+        for (int i = 0; i < g.seatCount(); ++i) {
+            Player* p = g.seatAt(i);
+            if (p == NULL) continue;
+            if (p->identity == ID_REBEL && rebel == NULL) rebel = p;
+            if (p->identity == ID_RENEGADE) rene = p;
+        }
+        vr.check(rebel != NULL && rene != NULL, "identityWinner setup roles found");
+        // 主公存活、反贼与内奸全部阵亡 → 主公+忠臣胜
+        for (int i = 0; i < g.seatCount(); ++i) {
+            Player* p = g.seatAt(i);
+            if (p == NULL) continue;
+            if (p->identity == ID_REBEL || p->identity == ID_RENEGADE) p->isDead = true;
+        }
+        vr.check(g.identityWinner() == IDW_LORD_SIDE, "identityWinner: lord side wins when rebels and renegade dead");
+        // 主公阵亡且场上仅剩内奸 → 内奸胜
+        g.p1->isDead = true;
+        for (int i = 0; i < g.seatCount(); ++i) {
+            Player* p = g.seatAt(i);
+            if (p == NULL) continue;
+            p->isDead = (p != rene);
+        }
+        vr.check(g.identityWinner() == IDW_RENEGADE, "identityWinner: renegade wins when sole survivor");
+        // 主公阵亡且另有存活者 → 反贼胜
+        Player* other = NULL;
+        for (int i = 0; i < g.seatCount(); ++i) {
+            Player* p = g.seatAt(i);
+            if (p != NULL && p != rene && p != g.p1) { other = p; break; }
+        }
+        vr.check(other != NULL, "identityWinner: another player found");
+        if (other != NULL) other->isDead = false;
+        vr.check(g.identityWinner() == IDW_REBELS, "identityWinner: rebels win when lord dead with others alive");
+        // 全员阵亡 → 平局
+        for (int i = 0; i < g.seatCount(); ++i) { Player* p = g.seatAt(i); if (p) p->isDead = true; }
+        vr.check(g.identityWinner() == IDW_NONE, "identityWinner: all dead is a draw");
+    }
+    { // 身份局 5 人 / 8 人全 AI 对局能完整结算（多种子）
+        for (int mi = 3; mi <= 4; ++mi) {
+            for (int k = 0; k < 3; ++k) {
+                uint64_t seed = deriveSeed(0x1DEA2026ULL, (uint64_t)(mi * 10 + k + 1));
+                string t, e;
+                bool ok = runGameCaptured(seed, mi, false, t, e);
+                string tag = std::string(modeKey(mi)) + "#" + std::to_string(k);
+                vr.check(ok, "identity full game ok (" + tag + "): " + e);
+                vr.check(t.find("本 局 结 算") != std::string::npos, "identity full game reaches settlement (" + tag + ")");
+            }
+        }
+    }
+    { // 【方天画戟】：最后一张手牌【杀】可额外指定至多 2 名目标；非最后手牌不触发
+        // (a) 最后一张手牌【杀】：共 3 名角色各受 1 点伤害
+        Game g(0x523);
+        g.setMode(ModeRegistry::get(3));
+        {
+            ScopedCoutCapture cap;
+            g.setupIdentitySeats();
+            g.assignIdentities(5, 1);
+        }
+        for (int i = 0; i < g.seatCount(); ++i) { Player* p = g.seatAt(i); if (p) p->isAI = true; }
+        Card ft = takeCardMatching(g, [](const Card& c) { return c.type == CARD_FANGTIAN; });
+        Card sha = takeCardMatching(g, [](const Card& c) { return c.type == CARD_SHA; });
+        vr.check(ft.uid > 0 && sha.uid > 0, "fangtian setup cards found");
+        g.p1->weapon = ft;
+        g.p1->gainCard(sha, true); // 唯一手牌
+        int hpBefore[5];
+        for (int i = 0; i < 5; ++i) hpBefore[i] = g.seatAt(i)->hp;
+        {
+            ScopedCoutCapture cap;
+            g.useSha(g.p1, g.seatAt(1));
+        }
+        int damaged = 0;
+        for (int i = 1; i < 5; ++i) if (g.seatAt(i)->hp == hpBefore[i] - 1) ++damaged;
+        vr.check(g.seatAt(1)->hp == hpBefore[1] - 1, "fangtian: primary target damaged");
+        vr.check(damaged == 3, "fangtian: last-hand Sha hits primary + 2 extra targets (damaged=" + std::to_string(damaged) + ")");
+        vr.check(g.p1->hp == hpBefore[0], "fangtian: user unharmed");
+        vr.check(g.p1->handCards.empty(), "fangtian: last hand card consumed");
+        vr.check(discardHas(g, sha), "fangtian: Sha in discard");
+        vr.check(g.p1->weapon.has_value() && g.p1->weaponType() == CARD_FANGTIAN, "fangtian: weapon still equipped");
+        string err;
+        vr.check(g.validateInvariants(&err), "fangtian multi-target invariants: " + err);
+        // (b) 手牌还有第二张时：不触发额外目标，只命中主目标
+        Game g2(0x524);
+        g2.setMode(ModeRegistry::get(3));
+        {
+            ScopedCoutCapture cap;
+            g2.setupIdentitySeats();
+            g2.assignIdentities(5, 1);
+        }
+        for (int i = 0; i < g2.seatCount(); ++i) { Player* p = g2.seatAt(i); if (p) p->isAI = true; }
+        Card ft2 = takeCardMatching(g2, [](const Card& c) { return c.type == CARD_FANGTIAN; });
+        Card sha2 = takeCardMatching(g2, [](const Card& c) { return c.type == CARD_SHA; });
+        Card extra = takeCardMatching(g2, [](const Card& c) { return c.type == CARD_TAO; });
+        vr.check(ft2.uid > 0 && sha2.uid > 0 && extra.uid > 0, "fangtian non-last setup cards found");
+        g2.p1->weapon = ft2;
+        g2.p1->gainCard(sha2, true);
+        g2.p1->gainCard(extra, true); // 还有第二张手牌
+        int hp2Before[5];
+        for (int i = 0; i < 5; ++i) hp2Before[i] = g2.seatAt(i)->hp;
+        {
+            ScopedCoutCapture cap;
+            g2.useSha(g2.p1, g2.seatAt(1));
+        }
+        int damaged2 = 0;
+        for (int i = 1; i < 5; ++i) if (g2.seatAt(i)->hp == hp2Before[i] - 1) ++damaged2;
+        vr.check(damaged2 == 1, "fangtian: non-last-hand Sha hits only primary target");
+        vr.check(g2.p1->handCards.size() == 1 && g2.p1->handCards[0].type == CARD_TAO,
+                 "fangtian: remaining hand card kept");
+        vr.check(g2.validateInvariants(&err), "fangtian non-last invariants: " + err);
+    }
     // 3) 同种子同策略重放：输出与终局逐字节一致
-    for (int m = 0; m < 3; ++m) {
+    for (int m = 0; m < ModeRegistry::count(); ++m) {
         for (int pol = 0; pol < 2; ++pol) {
             bool scripted = (pol == 1);
             uint64_t seed = deriveSeed(0x5E1F7E57ULL, (uint64_t)(m * 2 + pol + 1));
@@ -1258,8 +1458,9 @@ int runVerify() {
 int runFuzz(const string& modeArg, const string& policyArg, int games, uint64_t masterSeed,
             const string& outDir) {
     vector<int> modes;
-    if (modeArg == "all") { modes = {0, 1, 2}; }
-    else {
+    if (modeArg == "all") {
+        for (int i = 0; i < ModeRegistry::count(); ++i) modes.push_back(i);
+    } else {
         int m = modeFromKey(modeArg);
         if (m < 0) { std::cerr << "invalid --mode: " << modeArg << "\n"; return 2; }
         modes.push_back(m);
@@ -1318,8 +1519,8 @@ void printUsage() {
     std::cout << "sgs_selftest - deterministic fuzz / replay / invariant oracle\n"
               << "Usage://n"
               << "  sgs_selftest --verify\n"
-              << "  sgs_selftest --fuzz [--games N] [--mode all|duel|barrage|team] [--policy ai|script] [--seed S] [--out DIR]\n"
-              << "  sgs_selftest --replay <gameSeedDecimal> [--mode duel|barrage|team] [--policy ai|script] [--out DIR]\n";
+              << "  sgs_selftest --fuzz [--games N] [--mode all|duel|barrage|team|identity5|identity8] [--policy ai|script] [--seed S] [--out DIR]\n"
+              << "  sgs_selftest --replay <gameSeedDecimal> [--mode duel|barrage|team|identity5|identity8] [--policy ai|script] [--out DIR]\n";
 }
 
 } // namespace
@@ -1391,7 +1592,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (doFuzz) {
-        if (modeArg != "all" && modeArg != "duel" && modeArg != "barrage" && modeArg != "team") {
+        if (modeArg != "all" && modeFromKey(modeArg) < 0) {
             std::cerr << "invalid --mode: " << modeArg << "\n"; return 2;
         }
         return runFuzz(modeArg, policyArg, games, seed, outDir);
