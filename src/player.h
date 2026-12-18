@@ -74,8 +74,9 @@ bool rendenHealed;    // 【刘备·仁德】本阶段是否已因首次达到�
 bool jieyinUsed;      // 【孙尚香·结姻】本回合是否已发动
 bool qingnangUsed;    // 【华佗·青囊】本回合是否已发动
 bool lijianUsed;      // 【貂蝉·离间】本回合是否已发动
+bool fanjianUsed;     // 【周瑜·反间】本回合是否已发动
 bool jijiangTried;    // AI：【刘备·激将】本回合是否已尝试发动（避免重复刷日志）
-int aiTriedMask;      // AI：本回合已尝试过的主动技能位掩码（1仁德 2结姻 4青囊 8离间）
+int aiTriedMask;      // AI：本回合已尝试过的主动技能位掩码（1仁德 2结姻 4青囊 8离间 16反间）
 bool isAI;
 int shaUsedCount;
 bool zhihengUsed;

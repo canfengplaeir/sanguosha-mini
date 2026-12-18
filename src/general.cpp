@@ -833,6 +833,35 @@ if (use) self->draw(1);
 else cout << "  " << self->name << " 放弃发动【闭月】。" << endl;
 }
 
+// ==================== 周瑜（标准版）：英姿 / 反间 ====================
+// —— 周瑜【英姿】：摸牌阶段，你可以额外摸一张牌（AI 必发动；玩家确认） ——
+bool GeneralZhouYu::onDrawPhase(Player* self, Player* opponent) {
+(void)opponent;
+if (self == NULL || self->game == NULL || self->isDead) return false;
+Game* g = self->game;
+int dc = (g->mode != NULL) ? g->mode->drawCount() : 2;
+bool use = false;
+if (self->isAI) {
+use = true;
+cout << "AI 技能【英姿】：" << self->name << " 摸牌阶段额外摸一张牌。" << endl;
+} else {
+use = g->skillConfirm(self, "摸牌阶段：是否发动【英姿】额外摸一张牌?");
+}
+if (!use) {
+cout << "  " << self->name << " 放弃发动【英姿】。" << endl;
+return false;
+}
+self->draw(dc + 1);
+return true;
+}
+
+// —— 周瑜【反间】 ——
+bool GeneralZhouYu::useActiveSkill(Player* self, Player* opponent, Game* g) {
+(void)opponent;
+if (g == NULL) return false;
+return g->useFanjianSkill(self);
+}
+
 // ==================== 武将池：随机抽取候选武将 ====================
 vector<int> GeneralPoolRegistry::drawFromPool(Rng& rng, GeneralPool* pool, int k) {
 vector<int> pick;

@@ -6,7 +6,7 @@
 //     不满足即视为损坏快照并返回 false；
 //   · 快照粒度：完整回合边界（Game::runLoop 每次调用 turnBoundaryHook 时）。
 //     该时刻没有任何规则结算栈在运行，恢复后从下一座位继续 runLoop 即可逐字节复现后续对局。
-// 版本：SGS_SNAPSHOT 1（字段增减必须同时提升版本号）。
+// 版本：SGS_SNAPSHOT 2（新增周瑜【反间】状态 fanjianUsed；字段增减必须同时提升版本号）。
 #include "game.h"
 #include <iomanip>
 #include <sstream>
@@ -29,7 +29,7 @@ struct SnapPlayerData {
     bool usedShaThisTurn = false;
     int rendenGiven = 0;
     bool rendenHealed = false, jieyinUsed = false, qingnangUsed = false;
-    bool lijianUsed = false, jijiangTried = false;
+    bool lijianUsed = false, fanjianUsed = false, jijiangTried = false;
     int aiTriedMask = 0, shaUsedCount = 0;
     bool zhihengUsed = false, chained = false, ignoreArmorNow = false;
     bool isDead = false, handFresh = false;
@@ -85,7 +85,7 @@ bool readCardFields(istringstream& is, Card& c, string& err) {
 
 string Game::saveSnapshot() const {
     ostringstream os;
-    os << "SGS_SNAPSHOT 1\n";
+    os << "SGS_SNAPSHOT 2\n";
     os << "rng " << rng.s[0] << ' ' << rng.s[1] << ' ' << rng.s[2] << ' ' << rng.s[3] << "\n";
     int modeIdx = 0;
     for (int i = 0; i < ModeRegistry::count(); ++i) {
@@ -126,7 +126,8 @@ string Game::saveSnapshot() const {
            << (p->luoyiActive ? 1 : 0) << ' ' << (p->usedShaThisTurn ? 1 : 0) << ' '
            << p->rendenGiven << ' ' << (p->rendenHealed ? 1 : 0) << ' '
            << (p->jieyinUsed ? 1 : 0) << ' ' << (p->qingnangUsed ? 1 : 0) << ' '
-           << (p->lijianUsed ? 1 : 0) << ' ' << (p->jijiangTried ? 1 : 0) << ' '
+           << (p->lijianUsed ? 1 : 0) << ' ' << (p->fanjianUsed ? 1 : 0) << ' '
+           << (p->jijiangTried ? 1 : 0) << ' '
            << p->aiTriedMask << ' ' << p->shaUsedCount << ' '
            << (p->zhihengUsed ? 1 : 0) << ' ' << (p->chained ? 1 : 0) << ' '
            << (p->ignoreArmorNow ? 1 : 0) << ' ' << (p->isDead ? 1 : 0) << ' '
@@ -193,7 +194,7 @@ bool Game::loadSnapshot(const string& text, string* error) {
     {
         istringstream is;
         if (!expect("SGS_SNAPSHOT", is) || !(is >> version)) return fail("bad snapshot header");
-        if (version != 1) return fail("unsupported snapshot version: " + to_string(version));
+        if (version != 2) return fail("unsupported snapshot version: " + to_string(version));
     }
     {
         istringstream is;
@@ -264,18 +265,18 @@ bool Game::loadSnapshot(const string& text, string* error) {
         {
             istringstream is;
             if (!expect("pflags", is)) return fail("missing pflags line");
-            int id = 0, b[19];
+            int id = 0, b[20];
             if (!(is >> id >> b[0] >> b[1] >> b[2] >> b[3] >> b[4] >> p.rendenGiven >> b[5]
-                     >> b[6] >> b[7] >> b[8] >> b[9] >> p.aiTriedMask >> p.shaUsedCount >> b[10]
-                     >> b[11] >> b[12] >> b[13] >> b[14] >> p.shownCount
+                     >> b[6] >> b[7] >> b[8] >> b[9] >> b[10] >> p.aiTriedMask >> p.shaUsedCount
+                     >> b[11] >> b[12] >> b[13] >> b[14] >> b[15] >> p.shownCount
                      >> p.totalDrawn >> p.totalUsed >> p.gainedCount))
                 return fail("bad pflags fields");
-            for (int i = 0; i < 15; ++i) if (b[i] != 0 && b[i] != 1) return fail("pflags bool must be 0/1");
+            for (int i = 0; i < 16; ++i) if (b[i] != 0 && b[i] != 1) return fail("pflags bool must be 0/1");
             p.identity = id;
             p.isLord = b[0]; p.hasUsedJiu = b[1]; p.isJiuActive = b[2]; p.luoyiActive = b[3];
             p.usedShaThisTurn = b[4]; p.rendenHealed = b[5]; p.jieyinUsed = b[6]; p.qingnangUsed = b[7];
-            p.lijianUsed = b[8]; p.jijiangTried = b[9]; p.zhihengUsed = b[10]; p.chained = b[11];
-            p.ignoreArmorNow = b[12]; p.isDead = b[13]; p.handFresh = b[14];
+            p.lijianUsed = b[8]; p.fanjianUsed = b[9]; p.jijiangTried = b[10]; p.zhihengUsed = b[11];
+            p.chained = b[12]; p.ignoreArmorNow = b[13]; p.isDead = b[14]; p.handFresh = b[15];
         }
         for (int arr = 0; arr < 2; ++arr) {
             istringstream is;
@@ -367,6 +368,7 @@ bool Game::loadSnapshot(const string& text, string* error) {
         p->jieyinUsed = sp.jieyinUsed;
         p->qingnangUsed = sp.qingnangUsed;
         p->lijianUsed = sp.lijianUsed;
+        p->fanjianUsed = sp.fanjianUsed;
         p->jijiangTried = sp.jijiangTried;
         p->aiTriedMask = sp.aiTriedMask;
         p->shaUsedCount = sp.shaUsedCount;

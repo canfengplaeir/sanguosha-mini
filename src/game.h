@@ -289,6 +289,7 @@ bool useRendeSkill(Player* current);                                  // 刘备�
 bool useJieyinSkill(Player* current);                                 // 孙尚香【结姻】
 bool useQingnangSkill(Player* current);                               // 华佗【青囊】
 bool useLijianSkill(Player* current);                                 // 貂蝉【离间】
+bool useFanjianSkill(Player* current);                                // 周瑜【反间】
 void duelLoop(Player* src, Player* dst);                              // 决斗结算公共循环（useDuel 与【离间】共用）
 void notifyLoseEquipment(Player* p, const Card& c);                   // 装备区失去牌后的通知（孙尚香【枭姬】）
 int pickOwnCardMenu(Player* p, const std::string& title, bool allowCancel); // 自选一张自己的牌（手牌或装备，返回弃牌编号）

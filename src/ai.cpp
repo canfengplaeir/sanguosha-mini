@@ -854,6 +854,9 @@ if (hasRed) cout << "AI 应对【急救】：对手回合外红色手牌可当�
 if (opponent->general->isLijian() && !opponent->lijianUsed) {
 cout << "AI 应对【离间】：对手可弃牌令两名男性角色决斗，男性角色注意保留【杀】。" << endl;
 }
+if (opponent->general->isFanjian() && !opponent->fanjianUsed && !opponent->handCards.empty()) {
+cout << "AI 应对【反间】：对手可令你选择花色并交给你一张手牌，花色不符将受 1 点伤害；优先选择其手牌中数量最多的花色（若其兼有多种花色则难以避免）。" << endl;
+}
 if (hasJijiangActive(opponent) && isMultiPlayerMode()) {
 cout << "AI 应对【激将】：对手为主公技持有者，可向蜀势力队友借【杀】，对蜀势力敌人保留【闪】。" << endl;
 }
@@ -1067,6 +1070,10 @@ if (useQingnangSkill(current)) continue;
 if (current->general->isLijian() && !(current->aiTriedMask & 8)) {
 current->aiTriedMask |= 8;
 if (useLijianSkill(current)) continue;
+}
+if (current->general->isFanjian() && !(current->aiTriedMask & 16)) {
+current->aiTriedMask |= 16;
+if (useFanjianSkill(current)) continue;
 }
 // 主公技【激将】：手里没有有效【杀】时向蜀势力同队队友借【杀】（主公为刘备，或袁术【伪帝】复制）
 if (hasJijiangActive(current) && !current->jijiangTried && canUseShaNow && shaInRange

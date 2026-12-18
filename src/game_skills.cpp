@@ -988,3 +988,141 @@ hasDamageCard = false;
 duelLoop(src, dst);
 return true;
 }
+
+// ==================== 周瑜【反间】 ====================
+// 官方：出牌阶段限一次，你可以令一名其他角色选择一种花色，然后该角色获得你的一张手牌并展示之，
+// 若此牌与所选花色不吻合，则你对其造成 1 点伤害。
+//   · 目标先选花色（AI 选择周瑜手牌中数量最多的花色；玩家菜单四选一）；
+//   · 周瑜再选择交出的手牌（AI 优先给出与所选花色不同且保留价值最低的牌，确保造成伤害）；
+//   · 牌经 takeHandCardAt(idx, false) 离开手牌 → 目标 gainCard(c, false)；展示公开，其他角色记入明牌记忆；
+//   · 花色不吻合时由周瑜造成 1 点无伤害牌的技能伤害（清空 hasDamageCard，避免【奸雄】误拿此前牌）。
+static int aiPickFanjianSuit(const Player* source) {
+int cnt[4] = { 0, 0, 0, 0 };
+if (source != NULL) {
+for (size_t i = 0; i < source->handCards.size(); ++i) {
+int s = source->handCards[i].suit;
+if (s >= 0 && s < 4) cnt[s]++;
+}
+}
+int best = 0;
+for (int s = 1; s < 4; ++s) if (cnt[s] > cnt[best]) best = s;
+return best;
+}
+
+bool Game::useFanjianSkill(Player* current) {
+if (current == NULL || current->isDead || current->general == NULL || !current->general->isFanjian()) return false;
+if (current->fanjianUsed) {
+if (!current->isAI) cout << "  【反间】本回合已发动过。" << endl;
+return false;
+}
+if (current->handCards.empty()) {
+if (!current->isAI) cout << "  【反间】没有手牌可以交给目标，无法发动。" << endl;
+return false;
+}
+vector<Player*> cands; // 其他存活角色
+for (size_t i = 0; i < seatOrder.size(); ++i) {
+Player* q = seatOrder[i];
+if (q != NULL && !q->isDead && q != current) cands.push_back(q);
+}
+if (cands.empty()) {
+if (!current->isAI) cout << "  【反间】没有其他存活角色，无法发动。" << endl;
+return false;
+}
+Player* target = NULL;
+int chosenSuit = 0;
+int giveIdx = -1;
+if (current->isAI) {
+// 没有敌方角色时不把牌送给队友
+Player* best = NULL;
+for (size_t i = 0; i < cands.size(); ++i) {
+Player* q = cands[i];
+if (sameTeam(current, q)) continue;
+if (best == NULL || q->hp < best->hp
+|| (q->hp == best->hp && q->handCards.size() < best->handCards.size())) best = q;
+}
+if (best == NULL) {
+cout << "AI 决策(反间)：没有敌方角色可反间，暂不发动。" << endl;
+return false;
+}
+// 手牌只有一种花色时，对方选择同花色即可避免伤害，AI 不白送手牌
+bool hasTwoSuits = false;
+int firstSuit = current->handCards[0].suit;
+for (size_t i = 1; i < current->handCards.size(); ++i) {
+if (current->handCards[i].suit != firstSuit) { hasTwoSuits = true; break; }
+}
+if (!hasTwoSuits) {
+cout << "AI 决策(反间)：手牌只有一种花色，对方选择同花色即可避免伤害，暂不发动。" << endl;
+return false;
+}
+target = best;
+chosenSuit = aiPickFanjianSuit(current); // 目标 AI 视角：优先选择周瑜手牌中数量最多的花色
+// 周瑜 AI 给出与所选花色不同、保留价值最低的一张手牌（确保造成伤害）
+int bestVal = 100000;
+for (size_t i = 0; i < current->handCards.size(); ++i) {
+if (current->handCards[i].suit == chosenSuit) continue;
+int v = aiKeepValue(current, current->handCards[i].type);
+if (v < bestVal) { bestVal = v; giveIdx = (int)i; }
+}
+if (giveIdx < 0) giveIdx = 0;
+cout << "AI 决策(反间)：令 " << target->name << " 选择花色（" << suitText(chosenSuit)
+<< "），将" << cardLabel(current->handCards[giveIdx]) << "交给其并展示。" << endl;
+} else {
+cout << "  【反间】请选择目标角色:" << endl;
+for (size_t i = 0; i < cands.size(); ++i) {
+cout << "   " << (i + 1) << ". " << cands[i]->seat << "号位 " << cands[i]->name
+<< "（" << cands[i]->generalName() << campTag(current, cands[i]) << "，体力 "
+<< cands[i]->hp << "/" << cands[i]->maxHp << "，手牌 " << cands[i]->handCards.size() << " 张）" << endl;
+}
+cout << "   0. 取消" << endl << "  输入: ";
+int tc = 0; bool eof = false;
+if (!menuReadChoice(0, (int)cands.size(), tc, eof) || tc == 0) {
+cout << "  取消发动【反间】。" << endl;
+return false;
+}
+target = cands[tc - 1];
+if (target->isAI) {
+chosenSuit = aiPickFanjianSuit(current);
+cout << "  AI " << target->name << " 选择花色: " << suitText(chosenSuit) << endl;
+} else {
+cout << "  【反间】请选择一种花色:" << endl;
+for (int s = 0; s < 4; ++s) cout << "   " << (s + 1) << ". " << suitText(s) << endl;
+cout << "  输入: ";
+int sc = 1; bool seof = false;
+if (!menuReadChoice(1, 4, sc, seof)) { sc = 1; cout << "  (输入结束，默认选择黑桃)" << endl; }
+chosenSuit = sc - 1;
+}
+vector<int> all;
+for (size_t i = 0; i < current->handCards.size(); ++i) all.push_back((int)i);
+giveIdx = playerPickHandCard(current, all,
+"  【反间】请选择要交给 " + target->name + " 并展示的一张手牌:", false);
+if (giveIdx < 0) {
+cout << "  (未选择有效手牌，默认交出第一张手牌)" << endl;
+giveIdx = 0;
+}
+}
+Card given = current->takeHandCardAt(giveIdx, false); // 离开手牌但不进弃牌堆
+current->fanjianUsed = true;
+target->gainCard(given, false); // 目标获得此牌（gainedCount 账本）
+// 展示：除目标本人外，所有角色都知道这张牌现在在目标手中
+for (size_t s = 0; s < seatOrder.size(); ++s) {
+Player* obs = seatOrder[s];
+if (obs != NULL && obs != target) noteKnownCard(obs, target, given);
+}
+cout << "  " << current->name << " 发动【反间】，" << target->name << " 选择了" << suitText(chosenSuit)
+<< "，获得并展示你的一张手牌: " << cardLabel(given) << "。" << endl;
+if (given.suit != chosenSuit) {
+cout << "  花色不吻合，【反间】对 " << target->name << " 造成 1 点伤害！" << endl;
+bool prevHas = hasDamageCard;
+Card prevCard = currentDamageCard;
+hasDamageCard = false; // 技能伤害无伤害牌，避免【奸雄】误拿此前结算的牌
+{
+DamageSourceGuard dsg(this, current);
+target->takeDamage(1);
+}
+hasDamageCard = prevHas;
+currentDamageCard = prevCard;
+} else {
+cout << "  花色吻合，【反间】不造成伤害。" << endl;
+}
+return true;
+}

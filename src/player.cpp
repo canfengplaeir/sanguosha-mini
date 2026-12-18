@@ -10,7 +10,7 @@ Player::Player(string n, int health, bool ai, Game* g)
 : name(n), hp(health), maxHp(health), hasUsedJiu(false),
 isJiuActive(false), luoyiActive(false), identity(ID_NONE), isLord(false),
 usedShaThisTurn(false), rendenGiven(0), rendenHealed(false), jieyinUsed(false),
-qingnangUsed(false), lijianUsed(false), jijiangTried(false), aiTriedMask(0),
+qingnangUsed(false), lijianUsed(false), fanjianUsed(false), jijiangTried(false), aiTriedMask(0),
 isAI(ai), shaUsedCount(0), zhihengUsed(false),
 totalDrawn(0), totalUsed(0), gainedCount(0),
 chained(false), ignoreArmorNow(false), isDead(false), handFresh(false), shownCount(-1),

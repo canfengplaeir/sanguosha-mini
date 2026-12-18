@@ -66,6 +66,8 @@ virtual bool isJijiu() const { return false; }                            // 华
 virtual bool isQingnang() const { return false; }                         // 华佗【青囊】
 virtual bool isLijian() const { return false; }                           // 貂蝉【离间】
 virtual bool isBiyue() const { return false; }                            // 貂蝉【闭月】
+virtual bool hasYingzi() const { return false; }                           // 周瑜【英姿】
+virtual bool isFanjian() const { return false; }                          // 周瑜【反间】
 virtual bool isFemale() const { return false; }                           // 性别（默认男性；女性武将覆写为 true）【结姻/离间判定用】
 // 势力（袁术【庸肆】统计场上存活势力数用）：0=群 1=魏 2=蜀 3=吴
 virtual int faction() const { return 0; }
@@ -447,6 +449,23 @@ virtual std::string activeSkillName() const { return "离间"; }
 virtual bool useActiveSkill(Player* self, Player* opponent, Game* g);
 virtual void onEndPhase(Player* self, Player* opponent);
 };
+// 周瑜：英姿（摸牌阶段可额外摸一张牌）+ 反间（出牌阶段限一次，令一名其他角色选择一种花色，
+// 然后该角色获得你的一张手牌并展示之，若此牌与所选花色不吻合，则你对其造成 1 点伤害）
+class GeneralZhouYu : public StandardGeneral {
+public:
+virtual std::string name() const { return "周瑜"; }
+virtual int faction() const { return 3; } // 吴
+virtual int maxHp() const { return 3; }
+virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("英姿"); v.push_back("反间"); return v; }
+virtual std::string desc() const { return "英姿：摸牌阶段，你可以额外摸一张牌；反间：出牌阶段限一次，你可以令一名其他角色选择一种花色，然后该角色获得你的一张手牌并展示之，若此牌与所选花色不吻合，则你对其造成 1 点伤害（快捷键 f）"; }
+virtual bool hasYingzi() const { return true; }
+virtual bool isFanjian() const { return true; }
+virtual int aiThreatMod() const { return 2; }
+virtual std::string activeSkillKey() const { return "f"; }
+virtual std::string activeSkillName() const { return "反间"; }
+virtual bool useActiveSkill(Player* self, Player* opponent, Game* g);
+virtual bool onDrawPhase(Player* self, Player* opponent);
+};
 // 武将注册表：未来新增武将时用 registerGeneral() 登记即可（由注册表统一持有并在退出时释放）
 class GeneralRegistry {
 public:
@@ -491,6 +510,7 @@ list.push_back(std::unique_ptr<General>(new GeneralSunShangXiang())); // 23
 list.push_back(std::unique_ptr<General>(new GeneralLvMeng()));     // 24
 list.push_back(std::unique_ptr<General>(new GeneralHuaTuo()));     // 25
 list.push_back(std::unique_ptr<General>(new GeneralDiaoChan()));   // 26
+list.push_back(std::unique_ptr<General>(new GeneralZhouYu()));     // 27
 }
 };
 static Holder& holder() { static Holder h; return h; }

@@ -303,6 +303,7 @@ current->rendenGiven = 0; current->rendenHealed = false; // 【刘备·仁德】
 current->jieyinUsed = false;      // 【孙尚香·结姻】
 current->qingnangUsed = false;    // 【华佗·青囊】
 current->lijianUsed = false;      // 【貂蝉·离间】
+current->fanjianUsed = false;     // 【周瑜·反间】
 current->jijiangTried = false;    // 【刘备·激将】AI 每回合只尝试一次
 current->aiTriedMask = 0;         // AI 主动技能每回合各尝试一次
 judgePhase(current, opponent);
