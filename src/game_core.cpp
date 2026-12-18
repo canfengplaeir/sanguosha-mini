@@ -42,10 +42,10 @@ return (p == p1) ? p2 : p1;
 }
 
 // ==================== 队伍 / 座位工具（2v2） ====================
-bool Game::sameTeam(Player* a, Player* b) const {
+bool Game::sameTeam(const Player* a, const Player* b) const {
 if (a == NULL || b == NULL) return false;
 if (a == b) return true;
-// 身份局：按阵营判定同/敌方（主公+忠臣同阵营；反贼彼此同阵营；内奸独自为营）
+// 身份局：按真实身份判定同/敌方（主公+忠臣同阵营；反贼彼此同阵营；内奸独自为营）
 if (isIdentityMode() && a->identity != ID_NONE && b->identity != ID_NONE) {
 bool aLordSide = (a->identity == ID_LORD || a->identity == ID_LOYALIST);
 bool bLordSide = (b->identity == ID_LORD || b->identity == ID_LOYALIST);
@@ -54,6 +54,93 @@ if (a->identity == ID_REBEL && b->identity == ID_REBEL) return true;
 return false; // 内奸与任何人（含主公方/反贼）都不是同阵营
 }
 return a->team == b->team;
+}
+
+// ==================== 身份局公开信息 AI：关系判定与站边信念 ====================
+// 记录一次“公开可见”的援助/攻击行为对 actor 站边信念的影响：
+//   delta > 0 表示援助/保护（桃/急救/仁德/结姻/青囊/无懈保护/护驾激将响应等），delta < 0 表示攻击/妨碍。
+// 只有身份局生效；actor 对 target 的行为按 target 的公开身份/立场折算到 actor->lordStance（[-100,100]）：
+//   · target 是主公（公开）：delta 直接累加（攻击主公 → 负；救/助主公 → 正）
+//   · target 是已公开的反贼（已阵亡揭示，或 lordStance <= -10 已跳反）：攻击 target → actor 加分，援助 target → actor 减分
+//   · target 是已公开的主公方（已阵亡忠臣，或 lordStance >= 10 已表忠）：攻击 → actor 减分，援助 → actor 加分
+//   · 其他未明身份目标或对自身的行为：不改变 lordStance
+void Game::recordPublicAction(Player* actor, Player* target, int delta) {
+if (!isIdentityMode() || actor == NULL || target == NULL || actor == target || delta == 0) return;
+if (actor->isDead) return;
+int weight = 0;
+if (target->isLord) weight = 1;
+else if (target->isDead) {
+if (target->identity == ID_REBEL) weight = -1;
+else if (target->identity == ID_LOYALIST) weight = 1;
+} else if (target->lordStance <= -10) weight = -1;
+else if (target->lordStance >= 10) weight = 1;
+if (weight == 0) return;
+int change = (weight > 0) ? delta : -delta;
+int v = actor->lordStance + change;
+if (v > 100) v = 100;
+if (v < -100) v = -100;
+actor->lordStance = v;
+}
+
+// 身份局公开信息 AI 的敌意分：<0 友方（不攻击/愿意给牌与救援），0 身份未明（可攻击但优先级低、不给关键牌），
+// >0 敌方（优先攻击、不救援）。非身份局或 omniscientAI=true 时退化为真实阵营（sameTeam → -100 / +100），
+// 保证 1v1 / 无限火力 / 2v2（以及显式开启全知的身份局）行为与旧版逐字节一致。
+int Game::aiHostility(const Player* self, const Player* other) const {
+if (self == NULL || other == NULL) return 0;
+if (self == other) return -100;
+if (!isIdentityMode() || omniscientAI) return sameTeam(self, other) ? -100 : 100;
+if (other->isDead) return sameTeam(self, other) ? -100 : 100; // 阵亡角色身份公开
+Identity me = self->identity;
+if (me == ID_NONE) return sameTeam(self, other) ? -100 : 100;
+bool otherLord = other->isLord || other == lordPlayer;
+int stance = other->lordStance;
+bool exposedRebel = (stance <= -10);
+bool exposedLoyal = (stance >= 10);
+if (me == ID_LORD || me == ID_LOYALIST) {
+if (otherLord) return -100;   // 主公是主公方核心
+if (exposedRebel) return 100; // 已跳反 → 集火目标
+if (exposedLoyal) return -100;// 已表忠 → 避免误伤
+return 0;                     // 身份未明：可压制高威胁者，但不给关键牌
+}
+if (me == ID_REBEL) {
+if (otherLord) return 100;    // 主公是首要目标
+if (exposedRebel) return -100; // 疑似同伴：不内讧、可给牌/救援
+if (exposedLoyal) return 100;  // 已表忠 → 敌方
+return 0;                     // 未明：可攻击但次于主公
+}
+if (me == ID_RENEGADE) {
+// 内奸：先让主公方与反贼互相消耗，最后单挑主公
+bool lordAlive = false;
+int aliveOthers = 0, exposedRebels = 0, exposedLoyals = 0;
+for (size_t i = 0; i < seatOrder.size(); ++i) {
+Player* q = seatOrder[i];
+if (q == NULL || q->isDead || q == self) continue;
+++aliveOthers;
+if (q->isLord || q == lordPlayer) { lordAlive = true; continue; }
+if (q->lordStance <= -10) ++exposedRebels;
+else if (q->lordStance >= 10) ++exposedLoyals;
+}
+if (otherLord) {
+if (!lordAlive) return 100;
+return (aliveOthers >= 2) ? -100 : 100; // 场上还有第三方时保主公，仅剩主公与自己时反攻
+}
+if (exposedRebel) return 100;               // 压制已跳反者，避免反贼获胜
+if (exposedLoyal) return (exposedRebels > exposedLoyals) ? 20 : 100; // 反贼势大时暂缓打忠臣，否则削弱主公方
+return 0;
+}
+return sameTeam(self, other) ? -100 : 100;
+}
+
+bool Game::aiIsAlly(const Player* self, const Player* other) const {
+if (self == NULL || other == NULL) return false;
+if (self == other) return true;
+return aiHostility(self, other) < 0;
+}
+
+bool Game::aiIsFoe(const Player* self, const Player* other) const {
+if (self == NULL || other == NULL) return false;
+if (self == other) return false;
+return !aiIsAlly(self, other);
 }
 
 std::vector<Player*> Game::alivePlayers() const {
@@ -84,7 +171,7 @@ std::vector<Player*> r;
 if (p == NULL) return r;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
 Player* q = seatOrder[i];
-if (q != NULL && !q->isDead && q != p && !sameTeam(p, q)) r.push_back(q);
+if (q != NULL && !q->isDead && q != p && aiIsFoe(p, q)) r.push_back(q);
 }
 return r;
 }
@@ -94,7 +181,7 @@ std::vector<Player*> r;
 if (p == NULL) return r;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
 Player* q = seatOrder[i];
-if (q != NULL && !q->isDead && q != p && sameTeam(p, q)) r.push_back(q);
+if (q != NULL && !q->isDead && q != p && aiIsAlly(p, q)) r.push_back(q);
 }
 return r;
 }
@@ -237,6 +324,8 @@ if (p->team != expectedTeam) fail("team mismatch for " + p->name);
 }
 if ((int)p->identity < (int)ID_NONE || (int)p->identity > (int)ID_RENEGADE)
 fail("invalid identity value for " + p->name);
+if (p->lordStance < -100 || p->lordStance > 100)
+fail("lordStance out of range for " + p->name);
 }
 if (seatOrder.size() >= 1 && seatOrder[0] != p1) fail("p1 is not seat 1");
 if (seatOrder.size() >= 2 && seatOrder[1] != p2) fail("p2 is not seat 2");
@@ -392,9 +481,9 @@ extraOwners.push_back(std::unique_ptr<Player>(new Player(nm, GeneralRegistry::ge
 addSeat(extraOwners.back().get());
 }
 initDeck(true); // 身份局使用军争 160 张牌堆（含官方 7 张坐骑）
+for (size_t i = 0; i < seatOrder.size(); ++i) if (seatOrder[i] != NULL) seatOrder[i]->lordStance = 0;
 cout << "\n【身份局】" << n << " 人身份场：1 号位 玩家1（主公）· 其余为电脑玩家；军争牌堆 160 张（含坐骑）。" << endl;
-cout << "  身份配置：" << (n >= 8 ? "1 主公 2 忠臣 4 反贼 1 内奸" : "1 主公 1 忠臣 2 反贼 1 内奸")
-<< "；主公身份公开，其余身份隐藏，结算时揭示。" << endl;
+cout << "  身份配置：标准 " << n << " 人局；主公身份公开，其余身份隐藏，结算时揭示。" << endl;
 }
 
 // ==================== 距离系统 ====================
@@ -697,7 +786,7 @@ Player* s = order[oi];
 if (s == NULL || s->isDead || s->general == NULL || !s->general->isGuicai()) continue;
 if (s->handCards.empty()) continue;
 bool goodForWho = judgeCardGood(judgeKind, c);
-bool wantGood = (s == who) || sameTeam(s, who);
+bool wantGood = (s == who) || aiIsAlly(s, who);
 bool satisfied = (goodForWho == wantGood);
 bool doReplace = false;
 int chosen = -1;
@@ -717,7 +806,7 @@ else chosen = -1;
 }
 if (firstPrint) {
 cout << "  【鬼才】AI 评估判定牌 " << cardLabel(c) << "（当前结果对 " << who->name
-<< ((s == who || sameTeam(s, who)) ? "有利" : "不利") << "）。" << endl;
+<< ((s == who || aiIsAlly(s, who)) ? "有利" : "不利") << "）。" << endl;
 firstPrint = false;
 }
 if (doReplace) {

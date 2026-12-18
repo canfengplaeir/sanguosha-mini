@@ -6,7 +6,8 @@
 //     不满足即视为损坏快照并返回 false；
 //   · 快照粒度：完整回合边界（Game::runLoop 每次调用 turnBoundaryHook 时）。
 //     该时刻没有任何规则结算栈在运行，恢复后从下一座位继续 runLoop 即可逐字节复现后续对局。
-// 版本：SGS_SNAPSHOT 2（新增周瑜【反间】状态 fanjianUsed；字段增减必须同时提升版本号）。
+// 版本：SGS_SNAPSHOT 3（在 v2 基础上新增身份局公开信息信念 lordStance 与全知视角开关 omniscientAI；
+//       字段增减必须同时提升版本号，旧版本快照将被拒绝加载）。
 #include "game.h"
 #include <iomanip>
 #include <sstream>
@@ -25,6 +26,7 @@ struct SnapPlayerData {
     int seat = 0, team = 0, distMod = 0, defDistMod = 0;
     int identity = 0;
     bool isLord = false;
+    int lordStance = 0;
     bool hasUsedJiu = false, isJiuActive = false, luoyiActive = false;
     bool usedShaThisTurn = false;
     int rendenGiven = 0;
@@ -53,6 +55,7 @@ struct SnapGameData {
     bool hasDamageCard = false;
     Card damageCard;
     int currentTurnSeat = 0, currentDamageSourceSeat = 0, lordSeat = 0;
+    bool omniscientAI = false;
     std::vector<Card> drawPile, discardPile;
     std::vector<SnapPlayerData> players;
 };
@@ -85,7 +88,7 @@ bool readCardFields(istringstream& is, Card& c, string& err) {
 
 string Game::saveSnapshot() const {
     ostringstream os;
-    os << "SGS_SNAPSHOT 2\n";
+    os << "SGS_SNAPSHOT 3\n";
     os << "rng " << rng.s[0] << ' ' << rng.s[1] << ' ' << rng.s[2] << ' ' << rng.s[3] << "\n";
     int modeIdx = 0;
     for (int i = 0; i < ModeRegistry::count(); ++i) {
@@ -103,7 +106,7 @@ string Game::saveSnapshot() const {
        << (modePreset ? 1 : 0) << ' ' << forcedPickIdx << ' ' << nextCardUid << ' '
        << modeIdx << ' ' << (hasDamageCard ? 1 : 0) << ' '
        << seatOf(currentTurnPlayer) << ' ' << seatOf(currentDamageSource) << ' '
-       << seatOf(lordPlayer) << "\n";
+       << seatOf(lordPlayer) << ' ' << (omniscientAI ? 1 : 0) << "\n";
     os << "damagecard ";
     writeCard(os, currentDamageCard);
     os << "\n";
@@ -132,7 +135,8 @@ string Game::saveSnapshot() const {
            << (p->zhihengUsed ? 1 : 0) << ' ' << (p->chained ? 1 : 0) << ' '
            << (p->ignoreArmorNow ? 1 : 0) << ' ' << (p->isDead ? 1 : 0) << ' '
            << (p->handFresh ? 1 : 0) << ' ' << p->shownCount << ' '
-           << p->totalDrawn << ' ' << p->totalUsed << ' ' << p->gainedCount << "\n";
+           << p->totalDrawn << ' ' << p->totalUsed << ' ' << p->gainedCount << ' '
+           << p->lordStance << "\n";
         os << "pcounts";
         for (int t = 0; t < CARD_TYPE_COUNT; ++t) os << ' ' << p->leftByType[t];
         os << "\n";
@@ -194,7 +198,7 @@ bool Game::loadSnapshot(const string& text, string* error) {
     {
         istringstream is;
         if (!expect("SGS_SNAPSHOT", is) || !(is >> version)) return fail("bad snapshot header");
-        if (version != 2) return fail("unsupported snapshot version: " + to_string(version));
+        if (version != 3) return fail("unsupported snapshot version: " + to_string(version));
     }
     {
         istringstream is;
@@ -203,15 +207,17 @@ bool Game::loadSnapshot(const string& text, string* error) {
     }
     {
         istringstream is;
-        int sd = 0, sp = 0, cl = 0, tm = 0, wm = 0, fa = 0, mp = 0, hd = 0;
+        int sd = 0, sp = 0, cl = 0, tm = 0, wm = 0, fa = 0, mp = 0, hd = 0, omni = 0;
         if (!expect("g", is)) return fail("missing g line");
         if (!(is >> d.turnNo >> d.loopIdx >> d.loopRounds >> sd >> sp >> cl >> tm >> wm >> fa >> mp
                  >> d.forcedPickIdx >> d.nextCardUid >> d.modeIdx >> hd
-                 >> d.currentTurnSeat >> d.currentDamageSourceSeat >> d.lordSeat))
+                 >> d.currentTurnSeat >> d.currentDamageSourceSeat >> d.lordSeat >> omni))
             return fail("bad g line fields");
+        if (omni != 0 && omni != 1) return fail("omniscientAI flag must be 0/1");
         d.skipDrawPhase = (sd != 0); d.skipPlayPhase = (sp != 0); d.chainLock = (cl != 0);
         d.teamMode = (tm != 0); d.deckWithMounts = (wm != 0); d.forceAllAI = (fa != 0);
         d.modePreset = (mp != 0); d.hasDamageCard = (hd != 0);
+        d.omniscientAI = (omni != 0);
         if (d.modeIdx < 0 || d.modeIdx >= ModeRegistry::count()) return fail("mode index out of range");
         if (d.nextCardUid < 1) return fail("nextCardUid out of range");
     }
@@ -269,8 +275,9 @@ bool Game::loadSnapshot(const string& text, string* error) {
             if (!(is >> id >> b[0] >> b[1] >> b[2] >> b[3] >> b[4] >> p.rendenGiven >> b[5]
                      >> b[6] >> b[7] >> b[8] >> b[9] >> b[10] >> p.aiTriedMask >> p.shaUsedCount
                      >> b[11] >> b[12] >> b[13] >> b[14] >> b[15] >> p.shownCount
-                     >> p.totalDrawn >> p.totalUsed >> p.gainedCount))
+                     >> p.totalDrawn >> p.totalUsed >> p.gainedCount >> p.lordStance))
                 return fail("bad pflags fields");
+            if (p.lordStance < -100 || p.lordStance > 100) return fail("lordStance out of range");
             for (int i = 0; i < 16; ++i) if (b[i] != 0 && b[i] != 1) return fail("pflags bool must be 0/1");
             p.identity = id;
             p.isLord = b[0]; p.hasUsedJiu = b[1]; p.isJiuActive = b[2]; p.luoyiActive = b[3];
@@ -364,6 +371,7 @@ bool Game::loadSnapshot(const string& text, string* error) {
         p->defDistMod = sp.defDistMod;
         p->identity = (Identity)sp.identity;
         p->isLord = sp.isLord;
+        p->lordStance = sp.lordStance;
         p->hasUsedJiu = sp.hasUsedJiu;
         p->isJiuActive = sp.isJiuActive;
         p->luoyiActive = sp.luoyiActive;
@@ -422,6 +430,7 @@ bool Game::loadSnapshot(const string& text, string* error) {
     staging.deckWithMounts = d.deckWithMounts;
     staging.forceAllAI = d.forceAllAI;
     staging.modePreset = d.modePreset;
+    staging.omniscientAI = d.omniscientAI;
     staging.forcedPickIdx = d.forcedPickIdx;
     staging.nextCardUid = d.nextCardUid;
     staging.mode = ModeRegistry::get(d.modeIdx);
@@ -461,6 +470,7 @@ bool Game::loadSnapshot(const string& text, string* error) {
     deckWithMounts = staging.deckWithMounts;
     forceAllAI = staging.forceAllAI;
     modePreset = staging.modePreset;
+    omniscientAI = staging.omniscientAI;
     forcedPickIdx = staging.forcedPickIdx;
     nextCardUid = staging.nextCardUid;
     mode = staging.mode;

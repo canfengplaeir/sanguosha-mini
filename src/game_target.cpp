@@ -180,7 +180,7 @@ return cands[0];
 }
 std::vector<Player*> foes;
 for (size_t i = 0; i < cands.size(); ++i) {
-if (cands[i] != current && !sameTeam(current, cands[i])) foes.push_back(cands[i]);
+if (cands[i] != current && aiIsFoe(current, cands[i])) foes.push_back(cands[i]);
 }
 if (foes.empty()) return NULL;
 Player* best = foes[0];
@@ -266,6 +266,13 @@ default:
 s = 0;
 break;
 }
+if (isIdentityMode()) {
+// 身份局：按公开行为信念（aiHostility）给已表明的敌人加权、身份未明者降权
+int h = aiHostility(current, f);
+s += h / 4;
+if (h >= 100) s += 25;
+else if (h == 0) s -= 15;
+}
 if (s > bestScore) { bestScore = s; best = f; }
 }
 return best;
@@ -286,6 +293,11 @@ for (size_t i = 0; i < foes.size(); ++i) {
 Player* f = foes[i];
 // 【2v2 AI 优化】都不在攻击范围时：综合距离、残血、威胁度挑最值得追的目标
 int s = 100 - distanceBetween(current, f) * 12 - f->hp * 2 + enemyThreat(current, f) / 3;
+if (isIdentityMode()) {
+int h = aiHostility(current, f);
+s += h / 3;
+if (h >= 100) s += 20;
+}
 if (s > bestScore) { bestScore = s; best = f; }
 }
 return best;
@@ -330,7 +342,10 @@ if (q->hp >= q->maxHp) continue;
 double g = 1.0;
 if (q->hp <= 1) g = 2.0;
 else if (q->maxHp - q->hp >= 2) g = 1.3;
-if (sameTeam(current, q)) allyGain += g; else enemyGain += g;
+int h = aiHostility(current, q);
+if (h < 0) allyGain += g * (-h / 100.0);
+else if (h > 0) enemyGain += g * (h / 100.0);
+else enemyGain += g * 0.35; // 身份未明：可能资敌，按较低权重计入
 }
 return allyGain > enemyGain;
 }
@@ -364,7 +379,7 @@ if (q == NULL || q->isDead || q == self) continue;
 if (!g->isMultiPlayerMode()) {
 Player* other = (self == g->p1) ? g->p2 : g->p1;
 if (q != other) continue;
-} else if (g->sameTeam(self, q)) continue;
+} else if (g->aiIsAlly(self, q)) continue;
 if (q->general == NULL) continue;
 switch (which) {
 case 0: if (q->general->isTuxi()) return true; break;

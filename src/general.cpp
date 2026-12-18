@@ -169,7 +169,7 @@ cout << "AI 技能【遗计】：" << victim->name << " 体力告急，将刚摸
 << " 张牌全部留给自己保命。" << endl;
 continue;
 }
-cout << "AI 技能【遗计】：" << victim->name << " 将 " << giveList.size() << " 张牌交给队友 "
+cout << "AI 技能【遗计】：" << victim->name << " 将 " << giveList.size() << " 张牌交给 "
 << mate->name;
 if (keptSelf > 0) cout << "，留 " << keptSelf << " 张保命牌给自己";
 cout << "。" << endl;
@@ -178,6 +178,7 @@ int idx = findHandIndexByIdentity(victim, giveList[i]);
 if (idx == -1) continue;
 Card card = victim->takeHandCardAt(idx, false);
 mate->gainCard(card, false);
+g->recordPublicAction(victim, mate, 5);
 }
 continue;
 }
@@ -270,11 +271,11 @@ return false;
 }
 vector<Player*> picks;
 if (self->isAI) {
-// 【AI 适配】只突袭敌方
+// 【AI 适配】只突袭非友方（身份局为已表明的敌人与身份未明者）
 vector<Player*> foes;
-for (size_t i = 0; i < cands.size(); ++i) if (!g->sameTeam(self, cands[i])) foes.push_back(cands[i]);
+for (size_t i = 0; i < cands.size(); ++i) if (g->aiIsFoe(self, cands[i])) foes.push_back(cands[i]);
 if (foes.empty()) {
-cout << "  AI 决策(突袭)：场上没有有手牌的敌方角色，不发动，正常摸牌。" << endl;
+cout << "  AI 决策(突袭)：场上没有可突袭的有手牌角色，不发动，正常摸牌。" << endl;
 return false;
 }
 int dc = (g->mode != NULL) ? g->mode->drawCount() : 2;
@@ -364,7 +365,7 @@ cout << "  【突袭】请选择要获得其一张手牌的角色（还可选择
 for (size_t i = 0; i < avail.size(); ++i) {
 Player* q = avail[i];
 cout << "   " << (i + 1) << ". " << q->seat << "号位 " << q->name
-<< "（" << (g->sameTeam(self, q) ? "我方" : "敌方") << "） 体力 " << q->hp << "/" << q->maxHp
+<< g->campTag(self, q) << " 体力 " << q->hp << "/" << q->maxHp
 << "  手牌 " << q->handCards.size() << " 张" << endl;
 }
 cout << "   0. 不再选择" << endl << "  输入: ";
@@ -437,7 +438,7 @@ if (k < nTop) toTop.push_back(top[ranked[k].second]);
 else toBottom.push_back(top[ranked[k].second]);
 }
 cout << "AI 决策(观星)：预计其他角色在自己摸牌前共摸 " << enemyDraw << " 张，"
-<< "把 " << nTop << " 张对敌方价值最低的牌置于牌堆顶，其余 " << ((int)ranked.size() - nTop)
+<< "把 " << nTop << " 张价值最低的牌置于牌堆顶，其余 " << ((int)ranked.size() - nTop)
 << " 张置于牌堆底。" << endl;
 }
 
@@ -721,7 +722,7 @@ if (self->isAI) {
 bool canAttack = false;
 for (size_t i = 0; i < g->seatOrder.size(); ++i) {
 Player* q = g->seatOrder[i];
-if (q == NULL || q->isDead || q == self || g->sameTeam(self, q)) continue;
+if (q == NULL || q->isDead || q == self || g->aiIsAlly(self, q)) continue;
 if (g->kongchengBlocks(q)) continue;
 if (g->inShaRange(self, q) && findEffectiveShaIndex(self, q) != -1) canAttack = true;
 if (self->findCard(CARD_JU_DUEL) != -1) canAttack = true;

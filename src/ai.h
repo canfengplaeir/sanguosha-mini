@@ -427,25 +427,5 @@ inline int handDisruptValue(Player* thief, Player* target, CardType t, bool toTh
     return v;
 }
 // AI 判断对目标使用拆/顺是否划算：对方只剩残血【白银狮子】时，拆掉反而帮其回血
-inline bool aiWorthDisrupting(Player* target, bool toThief, Player* thief) {
-    if (target == NULL || target->totalCards() == 0) return false;
-    // 目标是我方队友（2v2）：只有其判定区存在【乐不思蜀】/【兵粮寸断】/【闪电】时才值得帮拆
-    if (thief != NULL && thief != target && thief->team == target->team) {
-        for (std::size_t j = 0; j < target->judgeArea.size(); ++j) {
-            CardType jt = target->judgeArea[j].type;
-            if (jt == CARD_LEBUSISHU || jt == CARD_BINGLIANGCUNDUAN || jt == CARD_SHANDIAN) return true;
-        }
-        return false;
-    }
-    // 敌方只剩判定区的牌（乐/兵/闪电）：拆了等于帮对手解除判定，不值得
-    if (target->handCards.empty() && !target->hasWeapon() && !target->hasArmor()
-        && !target->hasOffMount() && !target->hasDefMount() && !target->judgeArea.empty()) return false;
-    if (target->totalCards() == 1 && !target->hasWeapon() && target->armorType() == CARD_BAIYIN_SHI
-        && target->handCards.empty() && target->hp < target->maxHp) {
-        if (!(toThief && thief->hp < thief->maxHp)) return false;
-    }
-    // 【陆逊·连营】用【过河拆桥】拆掉其最后一张手牌会立刻触发连营补回一张，等于白亏一张牌，不值得
-    if (!toThief && target->general != NULL && target->general->hasLianying()
-        && target->handCards.size() == 1 && target->totalCards() == 1) return false;
-    return true;
-}
+// 实现位于 ai.cpp（需要完整 Game 定义以判断身份局公开信念下的友方）
+bool aiWorthDisrupting(Player* target, bool toThief, Player* thief);

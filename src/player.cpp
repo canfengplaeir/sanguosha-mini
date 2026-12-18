@@ -8,7 +8,7 @@ using namespace std;
  // 武将接口（预留）：默认绑定无技能武将
 Player::Player(string n, int health, bool ai, Game* g)
 : name(n), hp(health), maxHp(health), hasUsedJiu(false),
-isJiuActive(false), luoyiActive(false), identity(ID_NONE), isLord(false),
+isJiuActive(false), luoyiActive(false), identity(ID_NONE), isLord(false), lordStance(0),
 usedShaThisTurn(false), rendenGiven(0), rendenHealed(false), jieyinUsed(false),
 qingnangUsed(false), lijianUsed(false), fanjianUsed(false), jijiangTried(false), aiTriedMask(0),
 isAI(ai), shaUsedCount(0), zhihengUsed(false),
@@ -511,6 +511,8 @@ hp -= damage;
 cout << name << " 受到 " << damage << " 点"
 << (elem == ELEM_FIRE ? "火焰" : (elem == ELEM_THUNDER ? "雷电" : ""))
 << "伤害！当前体力: " << hp << endl;
+// 公开行为信念：伤害来源对受伤者的攻击行为（身份局由 Game::recordPublicAction 折算到 lordStance）
+if (game != NULL) game->recordPublicAction(game->currentDamageSource, this, -10 * damage);
 // 【规则修复】官方结算顺序：受到伤害 → 体力扣减 → 若体力 ≤ 0 先进行濒死结算（求桃）；
 // 存活后才触发“受到伤害后”技能（郭嘉【遗计】 / 曹操【奸雄】）；阵亡则不再发动。
 if (hp <= 0) {

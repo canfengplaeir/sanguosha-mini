@@ -508,9 +508,9 @@ std::string corruptSnapshotDeckFlag(const std::string& snap, bool withMounts) {
         if (!(is >> kw) || kw != "g") continue;
         int turnNo = 0, loopIdx = 0, loopRounds = 0, sd = 0, sp = 0, cl = 0, tm = 0, wm = 0;
         int fa = 0, mp = 0, forcedPickIdx = 0, nextCardUid = 0, modeIdx = 0, hd = 0;
-        int turnSeat = 0, damageSeat = 0, lordSeat = 0;
+        int turnSeat = 0, damageSeat = 0, lordSeat = 0, omni = 0;
         if (!(is >> turnNo >> loopIdx >> loopRounds >> sd >> sp >> cl >> tm >> wm >> fa >> mp
-                 >> forcedPickIdx >> nextCardUid >> modeIdx >> hd >> turnSeat >> damageSeat >> lordSeat))
+                 >> forcedPickIdx >> nextCardUid >> modeIdx >> hd >> turnSeat >> damageSeat >> lordSeat >> omni))
             continue;
         wm = withMounts ? 1 : 0;
         std::ostringstream os;
@@ -518,7 +518,7 @@ std::string corruptSnapshotDeckFlag(const std::string& snap, bool withMounts) {
            << sd << ' ' << sp << ' ' << cl << ' ' << tm << ' '
            << wm << ' ' << fa << ' ' << mp << ' '
            << forcedPickIdx << ' ' << nextCardUid << ' ' << modeIdx << ' ' << hd << ' '
-           << turnSeat << ' ' << damageSeat << ' ' << lordSeat;
+           << turnSeat << ' ' << damageSeat << ' ' << lordSeat << ' ' << omni;
         lines[i] = os.str();
         break;
     }
@@ -1596,7 +1596,8 @@ int runVerify() {
                 vr.check(g.validateInvariants(&err), "Yingzi invariants: " + err);
             }
         }
-        // (c) 反间（AI）：目标按多数花色选（黑桃），周瑜给红桃牌 → 花色不匹配造成 1 点伤害
+        // (c) 反间（AI，v1.2.8 非透视）：目标只按公开牌堆花色分布估算（梅花最多 → 选梅花），
+        // 周瑜给出保留价值最低的黑桃杀 → 花色不吻合造成 1 点伤害
         {
             Game g(0x531);
             General* zy3 = findGeneral(predFanjian);
@@ -1614,22 +1615,25 @@ int runVerify() {
                 g.p1->gainCard(heart, true);
                 int hp2 = g.p2->hp;
                 bool used = false;
+                string out;
                 {
                     ScopedCoutCapture cap;
                     used = g.useFanjianSkill(g.p1);
-                    string out = cap.text();
-                    vr.check(used, "Fanjian AI: skill used");
-                    vr.check(out.find("AI 决策(反间)") != std::string::npos, "Fanjian AI: decision logged");
-                    vr.check(out.find("花色不吻合") != std::string::npos, "Fanjian AI: mismatch damage logged");
+                    out = cap.text();
                 }
+                vr.check(used, "Fanjian AI: skill used");
+                vr.check(out.find("AI 决策(反间)") != std::string::npos, "Fanjian AI: decision logged");
+                vr.check(out.find("花色不吻合") != std::string::npos, "Fanjian AI: mismatch damage logged");
+                vr.check(out.find("花色（梅花）") != std::string::npos,
+                         "Fanjian AI: non-omniscient target guesses majority deck suit (club)");
                 vr.check(g.p2->hp == hp2 - 1, "Fanjian AI: target takes 1 damage on suit mismatch");
                 vr.check(g.p1->fanjianUsed, "Fanjian: usage flag set");
-                vr.check(g.p1->handCards.size() == 1 && samePhysicalCard(g.p1->handCards[0], spade),
-                         "Fanjian AI: gives lowest-value off-suit card (heart Tao), keeps spade Sha");
-                vr.check(g.p2->handCards.size() == 1 && samePhysicalCard(g.p2->handCards[0], heart),
+                vr.check(g.p1->handCards.size() == 1 && samePhysicalCard(g.p1->handCards[0], heart),
+                         "Fanjian AI: gives lowest-value off-suit card (spade Sha), keeps heart Tao");
+                vr.check(g.p2->handCards.size() == 1 && samePhysicalCard(g.p2->handCards[0], spade),
                          "Fanjian AI: target gains and reveals the given card");
                 vr.check(g.p1->knownOppHand.size() == 1 && g.p1->knownOppOwner.size() == 1
-                         && g.p1->knownOppOwner[0] == g.p2 && samePhysicalCard(g.p1->knownOppHand[0], heart),
+                         && g.p1->knownOppOwner[0] == g.p2 && samePhysicalCard(g.p1->knownOppHand[0], spade),
                          "Fanjian: source remembers revealed card in target hand");
                 {
                     ScopedCoutCapture cap;
@@ -1648,44 +1652,79 @@ int runVerify() {
                          && g2.p1->knownOppOwner[0] == g2.p2, "Fanjian snapshot restores reveal memory");
             }
         }
-        // (d) 反间（玩家驱动）：目标选黑桃，周瑜交出黑桃杀 → 花色吻合不造成伤害
+        // (d) 反间（玩家驱动，v1.2.8 非透视）：AI 目标按公开分布选梅花，玩家交出梅花杀 → 花色吻合不造成伤害；
+        // 另起一局改交红桃桃 → 花色不吻合造成 1 点伤害
         {
-            Game g(0x532);
             General* zy4 = findGeneral(predFanjian);
             vr.check(zy4 != NULL, "Fanjian general exists (player path)");
             if (zy4 != NULL) {
+                Game g(0x532);
                 g.p1->setGeneral(zy4);
                 g.p1->isAI = false;
                 g.p2->isAI = true;
                 g.p1->handCards.clear();
                 g.p2->handCards.clear();
-                Card spade = takeCardMatching(g, [](const Card& c) { return c.suit == SUIT_SPADE && c.type == CARD_SHA; });
+                Card club = takeCardMatching(g, [](const Card& c) { return c.suit == SUIT_CLUB && c.type == CARD_SHA; });
                 Card heart = takeCardMatching(g, [](const Card& c) { return c.suit == SUIT_HEART && c.type == CARD_TAO; });
-                vr.check(spade.uid > 0 && heart.uid > 0, "Fanjian player setup cards found");
-                g.p1->gainCard(spade, true);
+                vr.check(club.uid > 0 && heart.uid > 0, "Fanjian player setup cards found");
+                g.p1->gainCard(club, true);
                 g.p1->gainCard(heart, true);
                 int hp2 = g.p2->hp, hp1 = g.p1->hp;
                 std::vector<InputAction> acts;
-                acts.push_back(InputAction{0, 1, ""});
-                acts.push_back(InputAction{0, 1, ""});
+                acts.push_back(InputAction{0, 1, ""}); // 目标：p2
+                acts.push_back(InputAction{0, 1, ""}); // 交出第 1 张手牌（梅花杀）
                 ReplayInput in(acts);
                 ScopedConsoleInput inputGuard(&in);
                 bool used = false;
+                string out;
                 {
                     ScopedCoutCapture cap;
                     used = g.useFanjianSkill(g.p1);
-                    string out = cap.text();
-                    vr.check(used, "Fanjian player path: used with scripted choices");
-                    vr.check(out.find("花色吻合") != std::string::npos, "Fanjian player path: match logged");
-                    vr.check(out.find("不造成伤害") != std::string::npos, "Fanjian match: no damage logged");
+                    out = cap.text();
                 }
+                vr.check(used, "Fanjian player path: used with scripted choices");
+                vr.check(out.find("选择花色: 梅花") != std::string::npos,
+                         "Fanjian player path: AI target guesses majority deck suit (club)");
+                vr.check(out.find("花色吻合") != std::string::npos, "Fanjian player path: match logged");
+                vr.check(out.find("不造成伤害") != std::string::npos, "Fanjian match: no damage logged");
                 vr.check(g.p2->hp == hp2 && g.p1->hp == hp1, "Fanjian match: no damage dealt");
-                vr.check(g.p2->handCards.size() == 1 && samePhysicalCard(g.p2->handCards[0], spade),
+                vr.check(g.p2->handCards.size() == 1 && samePhysicalCard(g.p2->handCards[0], club),
                          "Fanjian match: target gains matching-suit card");
                 vr.check(g.p1->handCards.size() == 1 && samePhysicalCard(g.p1->handCards[0], heart),
                          "Fanjian match: source keeps other card");
                 string err;
                 vr.check(g.validateInvariants(&err), "Fanjian player invariants: " + err);
+
+                // 改交红桃桃（与 AI 目标所选梅花不吻合）→ 1 点伤害
+                Game g2(0x532);
+                g2.p1->setGeneral(zy4);
+                g2.p1->isAI = false;
+                g2.p2->isAI = true;
+                g2.p1->handCards.clear();
+                g2.p2->handCards.clear();
+                Card club2 = takeCardMatching(g2, [](const Card& c) { return c.suit == SUIT_CLUB && c.type == CARD_SHA; });
+                Card heart2 = takeCardMatching(g2, [](const Card& c) { return c.suit == SUIT_HEART && c.type == CARD_TAO; });
+                g2.p1->gainCard(club2, true);
+                g2.p1->gainCard(heart2, true);
+                int hp2b = g2.p2->hp;
+                std::vector<InputAction> acts2;
+                acts2.push_back(InputAction{0, 1, ""}); // 目标：p2
+                acts2.push_back(InputAction{0, 2, ""}); // 交出第 2 张手牌（红桃桃）
+                ReplayInput in2(acts2);
+                ScopedConsoleInput inputGuard2(&in2);
+                bool used2 = false;
+                string out2;
+                {
+                    ScopedCoutCapture cap;
+                    used2 = g2.useFanjianSkill(g2.p1);
+                    out2 = cap.text();
+                }
+                vr.check(used2, "Fanjian player mismatch: used with scripted choices");
+                vr.check(out2.find("花色不吻合") != std::string::npos, "Fanjian player mismatch: mismatch logged");
+                vr.check(g2.p2->hp == hp2b - 1, "Fanjian player mismatch: target takes 1 damage");
+                vr.check(g2.p2->handCards.size() == 1 && samePhysicalCard(g2.p2->handCards[0], heart2),
+                         "Fanjian player mismatch: target gains the given heart card");
+                vr.check(g2.validateInvariants(&err), "Fanjian player mismatch invariants: " + err);
             }
         }
         // (e) 边界：没有手牌无法发动，且不置位
@@ -1706,6 +1745,218 @@ int runVerify() {
                 vr.check(!g.p1->fanjianUsed, "Fanjian: flag stays false when rejected");
                 string err;
                 vr.check(g.validateInvariants(&err), "Fanjian no-hand invariants: " + err);
+            }
+        }
+    }
+    { // 【v1.2.8】AI 公开信息视角：反间非透视 / 身份局 lordStance 信念 / 日志脱敏 / 快照 v3
+        // (a) 反间非透视：目标 AI 只按公开信息估算花色，不读取周瑜真实手牌
+        {
+            General* zyBlind = findGeneral(predFanjian);
+            vr.check(zyBlind != NULL, "v128 blind fanjian: Zhou Yu exists");
+            if (zyBlind != NULL) {
+                Game gA(0x540), gB(0x540);
+                gA.p1->isAI = true; gA.p2->isAI = true;
+                gB.p1->isAI = true; gB.p2->isAI = true;
+                gA.p1->handCards.clear(); gA.p2->handCards.clear();
+                gB.p1->handCards.clear(); gB.p2->handCards.clear();
+                Card s1 = takeCardMatching(gA, [](const Card& c) { return c.suit == SUIT_SPADE && c.type == CARD_SHA; });
+                Card s2 = takeCardMatching(gA, [](const Card& c) { return c.suit == SUIT_SPADE && c.type == CARD_WUXIE; });
+                Card h1 = takeCardMatching(gB, [](const Card& c) { return c.suit == SUIT_HEART && c.type == CARD_SHA; });
+                Card h2 = takeCardMatching(gB, [](const Card& c) { return c.suit == SUIT_HEART && c.type == CARD_SHAN; });
+                vr.check(s1.uid > 0 && s2.uid > 0 && h1.uid > 0 && h2.uid > 0, "v128 blind fanjian: setup cards found");
+                gA.p1->gainCard(s1, true); gA.p1->gainCard(s2, true); // 周瑜真实手牌：两张黑桃
+                gB.p1->gainCard(h1, true); gB.p1->gainCard(h2, true); // 周瑜真实手牌：两张红桃
+                // 两个对局的公开状态完全相同（观察者空手牌、周瑜手牌张数均为 2、无明牌记忆/装备/弃牌）
+                int suitA = gA.aiPickFanjianSuit(gA.p2, gA.p1);
+                int suitB = gB.aiPickFanjianSuit(gB.p2, gB.p1);
+                vr.check(suitA == suitB, "v128 blind fanjian: guess independent of source's real suits");
+                vr.check(suitA == SUIT_CLUB, "v128 blind fanjian: picks majority suit of unknown pool (club)");
+                // 明牌偏置：观察者确知周瑜手里有 1 张黑桃后，期望张数 1 + 37/152 远高于梅花 39/152 → 改选黑桃
+                gA.noteKnownCard(gA.p2, gA.p1, s1);
+                int suitKnown = gA.aiPickFanjianSuit(gA.p2, gA.p1);
+                vr.check(suitKnown == SUIT_SPADE, "v128 blind fanjian: revealed card in source hand shifts guess to its suit");
+                // 两张都确知（unknownH=0）：确定花色黑桃
+                gA.noteKnownCard(gA.p2, gA.p1, s2);
+                vr.check(gA.aiPickFanjianSuit(gA.p2, gA.p1) == SUIT_SPADE,
+                         "v128 blind fanjian: fully known hand yields its certain suit");
+            }
+        }
+        // (b) 身份局公开信息信念：lordStance 由公开行为更新，AI 按信念选目标/救援
+        {
+            Game g(0x541);
+            g.modePreset = true;
+            g.setMode(ModeRegistry::get(3));
+            {
+                ScopedCoutCapture cap;
+                g.setupIdentitySeats();
+                g.assignIdentities(5, 1);
+            }
+            for (int i = 0; i < g.seatCount(); ++i) { Player* p = g.seatAt(i); if (p != NULL) p->isAI = true; }
+            Player* lord = g.p1;
+            Player* loyal = NULL; Player* rebel1 = NULL; Player* rebel2 = NULL; Player* rene = NULL;
+            for (int i = 0; i < g.seatCount(); ++i) {
+                Player* p = g.seatAt(i);
+                if (p == NULL) continue;
+                if (p->identity == ID_LOYALIST) loyal = p;
+                else if (p->identity == ID_REBEL) { if (rebel1 == NULL) rebel1 = p; else rebel2 = p; }
+                else if (p->identity == ID_RENEGADE) rene = p;
+            }
+            vr.check(lord != NULL && loyal != NULL && rebel1 != NULL && rebel2 != NULL && rene != NULL,
+                     "v128 belief: identity roles found");
+            vr.check(!g.omniscientAI, "v128 belief: omniscientAI defaults to false");
+            if (loyal && rebel1 && rebel2 && rene) {
+                // 开局：所有非主公 lordStance = 0
+                vr.check(loyal->lordStance == 0 && rebel1->lordStance == 0 && rene->lordStance == 0,
+                         "v128 belief: lordStance starts at 0");
+                // 反贼知道主公是敌人；主公/忠臣不知道谁是忠臣（未表明 = 0，可作为目标但不算严格友方）
+                vr.check(g.aiHostility(rebel1, lord) > 0, "v128 belief: rebel treats lord as enemy");
+                vr.check(g.aiHostility(loyal, lord) < 0, "v128 belief: loyalist treats lord as ally");
+                vr.check(g.aiHostility(lord, loyal) == 0, "v128 belief: lord does not know loyalist at start");
+                vr.check(!g.aiIsAlly(lord, loyal) && g.aiIsFoe(lord, loyal),
+                         "v128 belief: unknown player is a legal target, not a protected ally");
+                vr.check(g.aiHostility(rebel1, rebel2) == 0, "v128 belief: rebels do not know each other at start");
+                vr.check(g.aiIsAlly(lord, lord) && !g.aiIsFoe(lord, lord), "v128 belief: self is always ally");
+                // 反贼攻击主公（真实伤害路径）：lordStance 下降并越过“跳反”阈值
+                int lordHpBefore = lord->hp;
+                {
+                    ScopedCoutCapture cap;
+                    DamageSourceGuard dsg(&g, rebel1);
+                    lord->takeDamage(1);
+                }
+                vr.check(lord->hp == lordHpBefore - 1, "v128 belief: rebel damage to lord applied");
+                vr.check(rebel1->lordStance <= -10, "v128 belief: attacking lord marks actor as exposed rebel");
+                vr.check(g.aiHostility(lord, rebel1) >= 100, "v128 belief: lord now sees attacker as enemy");
+                vr.check(g.aiHostility(loyal, rebel1) >= 100, "v128 belief: loyalist now sees attacker as enemy");
+                vr.check(g.aiHostility(rene, rebel1) > 0, "v128 belief: renegade now sees attacker as enemy");
+                vr.check(g.aiHostility(rebel2, rebel1) < 0, "v128 belief: fellow rebel sees exposed rebel as ally");
+                vr.check(g.aiHostility(rebel1, rebel2) == 0, "v128 belief: attacker still doesn't know fellow rebel");
+                // 主公选目标：已跳反者优先于身份未明者（【乐不思蜀】无距离限制，覆盖所有其他角色）
+                Player* chosen = g.aiPickTarget(lord, CARD_LEBUSISHU);
+                vr.check(chosen == rebel1, "v128 belief: lord targets exposed rebel over unknown players");
+                // 忠臣 AI 救援主公（真实濒死流程）：lordStance 上升并越过“表忠”阈值
+                lord->hp = 0;
+                Card tao = takeCardMatching(g, [](const Card& c) { return c.type == CARD_TAO; });
+                vr.check(tao.uid > 0, "v128 belief: Tao card found for rescue");
+                loyal->gainCard(tao, true);
+                {
+                    ScopedCoutCapture cap;
+                    g.resolveDyingState(lord);
+                }
+                vr.check(lord->hp > 0 && !lord->isDead, "v128 belief: loyalist AI rescues dying lord");
+                vr.check(loyal->lordStance >= 10, "v128 belief: rescuing lord marks actor as exposed loyalist");
+                vr.check(g.aiIsAlly(lord, loyal), "v128 belief: lord now treats rescuer as ally");
+                vr.check(g.aiHostility(rebel1, loyal) > 0, "v128 belief: exposed loyalist is enemy to rebels");
+                // 全知视角开关：开启后退化为真实身份，关闭后恢复公开信息信念
+                g.omniscientAI = true;
+                vr.check(g.aiHostility(lord, loyal) < 0 && g.aiHostility(lord, rebel1) > 0,
+                         "v128 belief: omniscientAI=true falls back to true identities");
+                vr.check(g.aiIsAlly(rebel1, rebel2), "v128 belief: omniscientAI=true rebels see each other as allies");
+                g.omniscientAI = false;
+                vr.check(g.aiHostility(lord, rebel1) > 0 && !g.aiIsAlly(rebel1, rebel2),
+                         "v128 belief: switching back restores public-info beliefs");
+            }
+        }
+        // (c) 身份局 AI 对局日志脱敏：结算（"本 局 结 算"）之前的输出不得泄漏任何身份/阵营判断词
+        {
+            const char* forbidden[] = { "队友", "敌方", "敌人", "忠臣", "反贼", "内奸", "同阵营", "盟友", "己方" };
+            int checkedGames = 0, leakCount = 0;
+            string firstLeak;
+            for (int mi = 3; mi <= 4; ++mi) {
+                for (int k = 0; k < 4; ++k) {
+                    uint64_t seed = deriveSeed(0x1D0E2026ULL, (uint64_t)(mi * 100 + k + 1));
+                    string t, e;
+                    bool ok = runGameCaptured(seed, mi, false, t, e);
+                    string tag = string(modeKey(mi)) + "#" + to_string(k);
+                    vr.check(ok, "v128 log sanitize: game ok (" + tag + "): " + e);
+                    if (!ok) continue;
+                    size_t cut = t.find("本 局 结 算");
+                    vr.check(cut != string::npos, "v128 log sanitize: settlement marker present (" + tag + ")");
+                    string pre = (cut == string::npos) ? t : t.substr(0, cut);
+                    ++checkedGames;
+                    for (size_t w = 0; w < sizeof(forbidden) / sizeof(forbidden[0]); ++w) {
+                        size_t p = pre.find(forbidden[w]);
+                        if (p == string::npos) continue;
+                        ++leakCount;
+                        if (firstLeak.empty()) {
+                            size_t ls = pre.rfind('\n', p);
+                            size_t le = pre.find('\n', p);
+                            size_t from = (ls == string::npos) ? 0 : ls + 1;
+                            firstLeak = string("word=") + forbidden[w] + " line="
+                                + pre.substr(from, (le == string::npos ? pre.size() : le) - from);
+                        }
+                    }
+                }
+            }
+            vr.check(checkedGames >= 8, "v128 log sanitize: captured identity games (" + to_string(checkedGames) + ")");
+            vr.check(leakCount == 0, "v128 log sanitize: no identity-leaking words before settlement (leaks="
+                     + to_string(leakCount) + ", first: " + firstLeak + ")");
+        }
+        // (d) 快照 v3：保存/恢复 lordStance 与 omniscientAI；拒绝 v2、越界 lordStance 与非法 omniscientAI 标志
+        {
+            Game g(0x542);
+            g.modePreset = true;
+            g.setMode(ModeRegistry::get(3));
+            {
+                ScopedCoutCapture cap;
+                g.setupIdentitySeats();
+                g.assignIdentities(5, 1);
+            }
+            g.p1->lordStance = 0;
+            g.p2->lordStance = -37;
+            g.seatAt(2)->lordStance = 58;
+            g.omniscientAI = true;
+            string snap = g.saveSnapshot();
+            vr.check(snap.compare(0, 15, "SGS_SNAPSHOT 3\n") == 0, "v128 snapshot: header is SGS_SNAPSHOT 3");
+            Game g2(0);
+            string err;
+            vr.check(g2.loadSnapshot(snap, &err), "v128 snapshot: v3 loads: " + err);
+            vr.check(g2.omniscientAI, "v128 snapshot: omniscientAI restored");
+            vr.check(g2.p2->lordStance == -37 && g2.seatAt(2)->lordStance == 58, "v128 snapshot: lordStance restored");
+            vr.check(g2.saveSnapshot() == snap, "v128 snapshot: v3 round-trip stable");
+            string ierr;
+            vr.check(g2.validateInvariants(&ierr), "v128 snapshot: loaded state invariants: " + ierr);
+            // 拒绝旧版本 v2
+            string v2 = "SGS_SNAPSHOT 2\n" + snap.substr(snap.find('\n') + 1);
+            Game g3(0);
+            string err3;
+            vr.check(!g3.loadSnapshot(v2, &err3), "v128 snapshot: rejects v2 snapshot");
+            vr.check(err3.find("unsupported snapshot version: 2") != string::npos,
+                     "v128 snapshot: v2 error message: " + err3);
+            // 拒绝越界 lordStance（把首个 pflags 行末位改成 101）
+            string bad = snap;
+            size_t pf = bad.find("\npflags ");
+            size_t lineStart = (pf == string::npos) ? string::npos : pf + 1;
+            vr.check(lineStart != string::npos, "v128 snapshot: pflags line located");
+            if (lineStart != string::npos) {
+                size_t lineEnd = bad.find('\n', lineStart);
+                if (lineEnd == string::npos) lineEnd = bad.size();
+                string line = bad.substr(lineStart, lineEnd - lineStart);
+                size_t lastSp = line.rfind(' ');
+                line = line.substr(0, lastSp + 1) + "101";
+                bad.replace(lineStart, lineEnd - lineStart, line);
+                Game g4(0);
+                string err4;
+                vr.check(!g4.loadSnapshot(bad, &err4), "v128 snapshot: rejects out-of-range lordStance");
+                vr.check(err4.find("lordStance out of range") != string::npos,
+                         "v128 snapshot: lordStance error message: " + err4);
+            }
+            // 拒绝非法 omniscientAI 标志（g 行末位写 2）
+            string badG = snap;
+            size_t gs = badG.find("\ng ");
+            gs = (gs == string::npos) ? string::npos : gs + 1;
+            vr.check(gs != string::npos, "v128 snapshot: g line located");
+            if (gs != string::npos) {
+                size_t ge = badG.find('\n', gs);
+                if (ge == string::npos) ge = badG.size();
+                string gline = badG.substr(gs, ge - gs);
+                size_t lastSp = gline.rfind(' ');
+                gline = gline.substr(0, lastSp + 1) + "2";
+                badG.replace(gs, ge - gs, gline);
+                Game g5(0);
+                string err5;
+                vr.check(!g5.loadSnapshot(badG, &err5), "v128 snapshot: rejects invalid omniscientAI flag");
+                vr.check(err5.find("omniscientAI") != string::npos,
+                         "v128 snapshot: omniscientAI error message: " + err5);
             }
         }
     }

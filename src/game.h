@@ -84,6 +84,7 @@ bool hasDamageCard = false;
 // 当前正在结算的伤害来源角色（无来源如【闪电】为 NULL）；由 DamageSourceGuard 维护
 Player* currentDamageSource = NULL;
 bool modePreset = false;      // 模式已由外部指定，跳过 chooseMode()
+bool omniscientAI = false;    // 身份局 AI 是否开启全知视角（默认 false：只用公开信息与 lordStance 信念；true 退化为 sameTeam）
 // ==================== 身份局铺路：主公 / 身份 / 拼点 ====================
 Player* lordPlayer = NULL;    // 当前主公（无主公时为 NULL）
 void setLord(Player* p);                                  // 设为主公：体力上限+1并回复1点体力，身份置为主公
@@ -161,7 +162,13 @@ bool resolveWuxie(Player* target, CardType currentCardType);
 // —— 队伍 / 座位 / 目标选择（2v2）——
 void setupTeamSeats();
 void setupIdentitySeats(); // 身份局：建立 N 个座位 + 军争 160 张牌堆（含坐骑）
-bool sameTeam(Player* a, Player* b) const;
+bool sameTeam(const Player* a, const Player* b) const;
+// —— 身份局公开信息 AI：由 lordStance 信念推导的敌意关系（非身份局 / omniscientAI 时等价于 sameTeam）——
+int aiHostility(const Player* self, const Player* other) const; // <0 友方，0 身份未明，>0 敌方
+bool aiIsAlly(const Player* self, const Player* other) const;   // 严格友方：不攻击、愿意给牌/救援/无懈保护
+bool aiIsFoe(const Player* self, const Player* other) const;    // 可攻击对象（含身份未明者；己方与严格友方除外）
+void recordPublicAction(Player* actor, Player* target, int delta); // 公开行为更新 actor->lordStance（delta>0 援助，<0 攻击）
+int aiPickFanjianSuit(Player* observer, Player* source);        // 周瑜【反间】目标 AI 选花色（仅用公开信息，不读 source 手牌牌面）
 std::string campTag(Player* viewer, Player* q) const; // 菜单阵营标签（身份局隐藏身份时不显示）
 std::vector<Player*> alivePlayers() const;
 std::vector<Player*> alivePlayersInOrder(Player* start) const;

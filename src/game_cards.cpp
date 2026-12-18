@@ -8,6 +8,7 @@ using namespace std;
 // shaAttr：0普通 1火 2雷（【藤甲】/属性传导判定）
 void Game::shaStrike(Player* current, Player* opponent, int shaColor, bool jiuBonus, int shaAttr, const Card* srcCard) {
 if (current != NULL) current->usedShaThisTurn = true; // 【吕蒙·克己】：使用过【杀】即不能发动克己
+if (current != NULL && opponent != NULL) recordPublicAction(current, opponent, -4); // 公开对目标使用【杀】
 // ==================== 【大乔·流离】：成为【杀】的目标时，可弃置一张牌将【杀】转移给攻击范围内的另一名角色 ====================
 int liuliGuard = 0;
 while (opponent != NULL && !opponent->isDead && opponent->general != NULL
@@ -42,7 +43,7 @@ for (int i = 0; i < hs; ++i, ++r) {
 vector<Player*> ts = liuliTargetsAfter(r);
 Player* bestDest = NULL;
 for (size_t k = 0; k < ts.size(); ++k) {
-if (sameTeam(opponent, ts[k])) continue;
+if (aiIsAlly(opponent, ts[k])) continue;
 if (bestDest == NULL || ts[k]->hp < bestDest->hp) bestDest = ts[k];
 }
 if (bestDest == NULL) continue;
@@ -57,7 +58,7 @@ if (!liuliSlots[k]->has_value()) continue;
 vector<Player*> ts = liuliTargetsAfter(r);
 Player* bestDest = NULL;
 for (size_t j = 0; j < ts.size(); ++j) {
-if (sameTeam(opponent, ts[j])) continue;
+if (aiIsAlly(opponent, ts[j])) continue;
 if (bestDest == NULL || ts[j]->hp < bestDest->hp) bestDest = ts[j];
 }
 if (bestDest != NULL) {
@@ -69,7 +70,7 @@ bestVal = v; bestR = r; dest = bestDest;
 ++r;
 }
 if (bestR == -1) {
-cout << "AI 决策(流离)：" << opponent->name << " 攻击范围内没有可转移的敌方目标，不发动。" << endl;
+cout << "AI 决策(流离)：" << opponent->name << " 攻击范围内没有可转移的其他目标，不发动。" << endl;
 break;
 }
 if (bestVal > 70) {
@@ -587,8 +588,8 @@ for (int pick = 0; pick < 2 && !valid.empty(); ++pick) {
 int best = -1, bestScore = 1000000;
 for (size_t i = 0; i < valid.size(); ++i) {
 Player* q = valid[i];
-if (sameTeam(current, q)) continue; // AI 不主动把额外杀目标指向队友
-int sc = q->hp * 10 + (q->hp <= 1 ? -5 : 0) + (q->armorType() == CARD_TENGJIA ? 15 : 0);
+if (aiIsAlly(current, q)) continue; // AI 不主动把额外杀目标指向友方
+int sc = q->hp * 10 + (q->hp <= 1 ? -5 : 0) + (q->armorType() == CARD_TENGJIA ? 15 : 0) + aiHostility(current, q) / 5;
 if (sc < bestScore) { bestScore = sc; best = (int)i; }
 }
 if (best < 0) break;
@@ -769,6 +770,7 @@ return;
 }
 Card c;
 if (!consumeHandCard(current, CARD_JU_DUEL, opponent, c)) return;
+recordPublicAction(current, opponent, -4); // 公开对目标使用【决斗】
 if (!resolveWuxie(opponent, CARD_JU_DUEL)) {
 currentDamageCard = c; hasDamageCard = true; // 【奸雄】决斗造成的伤害牌是【决斗】
 duelLoop(current, opponent);
@@ -779,6 +781,7 @@ hasDamageCard = false;
 void Game::useGuohe(Player* current, Player* opponent) {
 Card c;
 if (!consumeHandCard(current, CARD_GUOHECHAIQIAO, opponent, c)) return;
+recordPublicAction(current, opponent, -3);
 if (!resolveWuxie(opponent, CARD_GUOHECHAIQIAO)) {
 int pick = -1;
 if (current->isAI) {
@@ -803,6 +806,7 @@ return;
 }
 Card c;
 if (!consumeHandCard(current, CARD_SHUNSHOU, opponent, c)) return;
+recordPublicAction(current, opponent, -3);
 if (!resolveWuxie(opponent, CARD_SHUNSHOU)) {
 int pick = -1;
 if (current->isAI) {
@@ -852,6 +856,7 @@ return;
 Card c = current->takeHandCardAt(idx, false);
 noteCardUsed(current, c, target);
 target->judgeArea.push_back(c);
+if (target != current) recordPublicAction(current, target, -4); // 公开对目标贴延时锦囊
 cout << current->name << " 对 " << target->name << " 使用了【" << c.name << "】！" << endl;
 }
 
@@ -1256,11 +1261,11 @@ cout << "  " << opponent->name << " 的攻击范围内没有合法目标，【�
 return;
 }
 if (current->isAI) {
-// 【2v2 AI 优化】优先逼敌方去打他自己的队友，并挑最残血、最缺【闪】的那个
+// 【2v2 AI 优化】优先逼被借刀者去打非友方目标，并挑最残血、最缺【闪】的那个
 forced = bestJiedaoForcedTarget(current, opponent);
 if (forced == NULL) {
 for (size_t i = 0; i < cands.size(); ++i) {
-if (!sameTeam(current, cands[i])) { forced = cands[i]; break; }
+if (aiIsFoe(current, cands[i])) { forced = cands[i]; break; }
 }
 }
 if (forced == NULL) forced = cands[0];
@@ -1285,6 +1290,7 @@ return;
 }
 Card usedCard;
 if (!consumeHandCard(current, CARD_JIEDAO, opponent, usedCard)) return;
+recordPublicAction(current, opponent, -3);
 if (resolveWuxie(opponent, CARD_JIEDAO)) return;
 bool willSha = false;
 if (opponent->isAI) {
@@ -1329,6 +1335,7 @@ cout << "对手没有手牌，【火攻】无效！" << endl; return;
 }
 Card usedCard;
 if (!consumeHandCard(current, CARD_HUOGONG, opponent, usedCard)) return;
+if (opponent != current) recordPublicAction(current, opponent, -4); // 公开对目标使用【火攻】
 if (resolveWuxie(opponent, CARD_HUOGONG)) return;
 // 【边界修复】目标可能刚打出最后一张【无懈可击】（随后被己方反无懈），此时无手牌可展示，
 // 不能对空 handCards 取 [0]（越界 UB），按规则【火攻】直接失效。

@@ -139,6 +139,7 @@ void Game::useQixiAsGuohe(Player* current, Player* target, int idx) {
 if (current == NULL || target == NULL) return;
 Card src = takeOwnCardAt(current, idx, true, false); // 离开手牌/装备区并进入弃牌堆（装备离开触发白银狮子/枭姬）
 if (src.uid == 0) return;
+recordPublicAction(current, target, -3);
 cout << current->name << " 发动【奇袭】，将" << cardLabel(src) << " 当【过河拆桥】对 " << target->name << " 使用！" << endl;
 if (resolveWuxie(target, CARD_GUOHECHAIQIAO)) return;
 int pick = -1;
@@ -292,6 +293,7 @@ p->isLord = false;
 if (p->maxHp > 1) { p->maxHp -= 1; if (p->hp > p->maxHp) p->hp = p->maxHp; }
 }
 p->identity = ID_NONE;
+p->lordStance = 0;
 }
 lordPlayer = NULL;
 vector<Identity> rest;
@@ -408,9 +410,9 @@ for (size_t k = 0; k < h->handCards.size(); ++k) if (h->handCards[k].type == nee
 if (idxs.empty()) continue;
 bool provide = false;
 if (h->isAI) {
-provide = g->sameTeam(h, lord);
-cout << "AI 决策(" << skillName << ")：" << h->name << " 是" << (provide ? "队友" : "对手")
-<< "，替 " << lord->name << (provide ? "响应" : "不响应") << "主公技【" << skillName << "】。" << endl;
+provide = g->aiIsAlly(h, lord);
+cout << "AI 决策(" << skillName << ")：" << h->name << (provide ? "响应" : "不响应")
+<< " " << lord->name << " 的主公技【" << skillName << "】。" << endl;
 } else {
 h->showHandCards();
 provide = g->confirm(h, "主公技【" + skillName + "】：是否替 " + lord->name + " 打出一张【" + cardName + "】?");
@@ -425,6 +427,7 @@ pickIdx = got;
 if (pickIdx < 0 || pickIdx >= (int)h->handCards.size()) continue;
 Card c = h->takeHandCardAt(pickIdx, true);
 if (outCard != NULL) *outCard = c;
+g->recordPublicAction(h, lord, 5); // 公开替主公响应主公技 → 站边偏向主公
 cout << "  " << h->name << " 响应主公技【" << skillName << "】，替 " << lord->name << " 打出了" << cardLabel(c) << "！" << endl;
 return true;
 }
@@ -608,16 +611,17 @@ if (!current->isAI) cout << "  【仁德】没有可交给牌的其他角色或�
 return false;
 }
 if (current->isAI) {
-// AI：只把牌交给同队队友（1v1 无队友则不发动）；自己或队友受伤时给 2 张回血，手牌超上限时把多余牌交给队友
+// AI：只把牌交给友方角色（1v1 无友方则不发动；身份局按公开信息判断，不把牌交给身份未明者）；
+// 自己或友方受伤时给 2 张回血，手牌超上限时把多余牌交给友方
 Player* bestAlly = NULL; int bestNeed = -1;
 for (size_t i = 0; i < cands.size(); ++i) {
 Player* q = cands[i];
-if (!sameTeam(current, q)) continue;
+if (!aiIsAlly(current, q)) continue;
 int need = (q->maxHp - q->hp) * 20 + (5 - min(5, (int)q->handCards.size())) * 5;
 if (need > bestNeed) { bestNeed = need; bestAlly = q; }
 }
 if (bestAlly == NULL) {
-cout << "AI 决策(仁德)：没有同队队友，手牌不会交给对手，暂不发动。" << endl;
+cout << "AI 决策(仁德)：没有合适的交付对象，暂不发动。" << endl;
 return false;
 }
 int limit = max(1, current->hp) + (mode != NULL ? mode->handLimitBonus() : 0);
@@ -639,7 +643,7 @@ sort(ranked.begin(), ranked.end());
 vector<int> picked;
 for (int k = 0; k < (int)ranked.size() && (int)picked.size() < give; ++k) picked.push_back(ranked[k].second);
 sort(picked.begin(), picked.end(), greater<int>());
-cout << "AI 决策(仁德)：将 " << picked.size() << " 张手牌交给队友 " << bestAlly->name;
+cout << "AI 决策(仁德)：将 " << picked.size() << " 张手牌交给 " << bestAlly->name;
 if (needHeal && current->rendenGiven + (int)picked.size() >= 2) cout << "（凑满两张触发回复）";
 cout << "。" << endl;
 for (size_t i = 0; i < picked.size(); ++i) {
@@ -657,6 +661,7 @@ cout << "  【仁德】已给出两张牌，但体力已满，未回复体力。
 }
 }
 }
+recordPublicAction(current, bestAlly, 5 * (int)picked.size()); // 公开给出牌 → 站边偏向受赠者
 return true;
 }
 // 玩家：先选要交给谁，再逐张从手牌中挑选交出的牌（0 取消/结束）
@@ -698,6 +703,7 @@ if (given == 0) {
 cout << "  没有交出任何手牌，【仁德】未生效。" << endl;
 return false;
 }
+recordPublicAction(current, target, 5 * given);
 cout << "  " << current->name << " 共交给 " << target->name << " " << given << " 张手牌。" << endl;
 return true;
 }
@@ -726,15 +732,16 @@ if (!current->isAI) cout << "  【结姻】场上没有已受伤的男性角色�
 return false;
 }
 if (current->isAI) {
-// AI：只考虑同队男性（治疗自己与队友）；选体力缺口最大者，弃置保留价值最低的两张手牌
+// AI：只考虑友方男性（治疗自己与友方；身份局按公开信息判断，不把牌弃给身份未明者）；
+// 选体力缺口最大者，弃置保留价值最低的两张手牌
 Player* best = NULL; int bestGap = -1;
 for (size_t i = 0; i < cands.size(); ++i) {
-if (!sameTeam(current, cands[i])) continue;
+if (!aiIsAlly(current, cands[i])) continue;
 int gap = cands[i]->maxHp - cands[i]->hp;
 if (gap > bestGap) { bestGap = gap; best = cands[i]; }
 }
 if (best == NULL) {
-cout << "AI 决策(结姻)：没有已受伤的男性队友，手牌不弃给对手，暂不发动。" << endl;
+cout << "AI 决策(结姻)：没有合适的已受伤男性角色，暂不发动。" << endl;
 return false;
 }
 vector<pair<int, int> > ranked;
@@ -752,11 +759,11 @@ return false;
 if (a > b) swap(a, b);
 Card c2 = current->takeHandCardAt(b, true);
 Card c1 = current->takeHandCardAt(a, true);
-cout << "AI 决策(结姻)：弃置" << cardLabel(c1) << "、" << cardLabel(c2) << "，自己与男性队友 "
+cout << "AI 决策(结姻)：弃置" << cardLabel(c1) << "、" << cardLabel(c2) << "，自己与 "
 << best->name << " 各回复1点体力。" << endl;
 current->jieyinUsed = true;
 if (current->hp < current->maxHp) current->hp += 1;
-if (best->hp < best->maxHp) best->hp += 1;
+if (best->hp < best->maxHp) { best->hp += 1; recordPublicAction(current, best, 5); }
 cout << "  " << current->name << " 体力 " << current->hp << "/" << current->maxHp << "，"
 << best->name << " 体力 " << best->hp << "/" << best->maxHp << "。" << endl;
 return true;
@@ -786,7 +793,7 @@ cout << "  " << current->name << " 发动【结姻】，弃置" << cardLabel(c1)
 << "，自己与 " << target->name << " 各回复1点体力。" << endl;
 current->jieyinUsed = true;
 if (current->hp < current->maxHp) current->hp += 1;
-if (target->hp < target->maxHp) target->hp += 1;
+if (target->hp < target->maxHp) { target->hp += 1; recordPublicAction(current, target, 5); }
 cout << "  " << current->name << " 体力 " << current->hp << "/" << current->maxHp << "，"
 << target->name << " 体力 " << target->hp << "/" << target->maxHp << "。" << endl;
 return true;
@@ -817,12 +824,12 @@ if (current->isAI) {
 Player* best = NULL; int bestScore = -1;
 for (size_t i = 0; i < cands.size(); ++i) {
 Player* q = cands[i];
-if (q != current && !sameTeam(current, q)) continue; // 只治疗自己或队友
+if (q != current && !aiIsAlly(current, q)) continue; // 只治疗自己或友方（身份局按公开信息判断）
 int sc = (q->maxHp - q->hp) * 10 + ((q == current) ? 5 : 0);
 if (sc > bestScore) { bestScore = sc; best = q; }
 }
 if (best == NULL) {
-cout << "AI 决策(青囊)：没有已受伤的队友或自己，暂不发动。" << endl;
+cout << "AI 决策(青囊)：没有可治疗的已受伤角色，暂不发动。" << endl;
 return false;
 }
 int idx = -1, bestVal = 1000;
@@ -839,6 +846,7 @@ return false;
 Card c = current->takeHandCardAt(idx, true);
 current->qingnangUsed = true;
 if (best->hp < best->maxHp) best->hp += 1;
+if (best != current) recordPublicAction(current, best, 5);
 cout << "AI 决策(青囊)：弃置" << cardLabel(c) << "，令 " << best->name << " 回复1点体力（"
 << best->hp << "/" << best->maxHp << "）。" << endl;
 return true;
@@ -866,6 +874,7 @@ return false;
 Card c = current->takeHandCardAt(idx, true);
 current->qingnangUsed = true;
 if (target->hp < target->maxHp) target->hp += 1;
+if (target != current) recordPublicAction(current, target, 5);
 cout << "  " << current->name << " 发动【青囊】，弃置" << cardLabel(c) << "，令 " << target->name
 << " 回复1点体力（" << target->hp << "/" << target->maxHp << "）。" << endl;
 return true;
@@ -896,19 +905,19 @@ cout << "  【离间】场上不足两名其他男性角色，无法发动。" <
 return false;
 }
 if (current->isAI) {
-// AI：只在 2v2 有两名敌方男性时发动（让敌方互相决斗）；
-// 目标选敌方中手牌最少（最可能缺【杀】）者，另一方作为决斗的使用者
+// AI：只在有两名可攻击男性（非友方）时发动（让两人互相决斗）；
+// 目标选其中手牌最少（最可能缺【杀】）者，另一方作为决斗的使用者
 vector<Player*> enemies;
-for (size_t i = 0; i < males.size(); ++i) if (!sameTeam(current, males[i])) enemies.push_back(males[i]);
+for (size_t i = 0; i < males.size(); ++i) if (aiIsFoe(current, males[i])) enemies.push_back(males[i]);
 if (enemies.size() < 2) {
-cout << "AI 决策(离间)：没有两名敌方男性角色可挑拨，暂不发动。" << endl;
+cout << "AI 决策(离间)：没有两名可挑拨的男性角色，暂不发动。" << endl;
 return false;
 }
-// 【规则修复·空城】没有手牌的角色不能成为【决斗】的目标：目标（dst）须从非空城敌人中选择
+// 【规则修复·空城】没有手牌的角色不能成为【决斗】的目标：目标（dst）须从非空城角色中选择
 vector<Player*> dstCands;
 for (size_t i = 0; i < enemies.size(); ++i) if (!kongchengBlocks(enemies[i])) dstCands.push_back(enemies[i]);
 if (dstCands.empty()) {
-cout << "AI 决策(离间)：敌方男性角色均处于【空城】，无法成为【决斗】目标，暂不发动。" << endl;
+cout << "AI 决策(离间)：可成为【决斗】目标的男性角色均处于【空城】，暂不发动。" << endl;
 return false;
 }
 Player* dst = dstCands[0];
@@ -935,6 +944,7 @@ return false;
 }
 discardOwnCardAt(current, bestR);
 current->lijianUsed = true;
+recordPublicAction(current, dst, -4); // 公开挑拨决斗 → 对目标视为攻击行为
 cout << "AI 决策(离间)：弃置一张牌，令 " << src->name << " 视为对 " << dst->name << " 使用【决斗】。" << endl;
 hasDamageCard = false;
 duelLoop(src, dst);
@@ -982,6 +992,7 @@ return false;
 Player* dst = dstCands[b - 1];
 discardOwnCardAt(current, r);
 current->lijianUsed = true;
+recordPublicAction(current, dst, -4);
 cout << "  " << current->name << " 发动【离间】，弃置一张牌，令 " << src->name << " 视为对 " << dst->name
 << " 使用【决斗】（此【决斗】不能被【无懈可击】响应）。" << endl;
 hasDamageCard = false;
@@ -992,20 +1003,52 @@ return true;
 // ==================== 周瑜【反间】 ====================
 // 官方：出牌阶段限一次，你可以令一名其他角色选择一种花色，然后该角色获得你的一张手牌并展示之，
 // 若此牌与所选花色不吻合，则你对其造成 1 点伤害。
-//   · 目标先选花色（AI 选择周瑜手牌中数量最多的花色；玩家菜单四选一）；
+//   · 目标先选花色（AI 只能依据公开信息估算周瑜手牌花色分布：明牌记忆 + 未知牌池超几何期望；玩家菜单四选一）；
 //   · 周瑜再选择交出的手牌（AI 优先给出与所选花色不同且保留价值最低的牌，确保造成伤害）；
 //   · 牌经 takeHandCardAt(idx, false) 离开手牌 → 目标 gainCard(c, false)；展示公开，其他角色记入明牌记忆；
 //   · 花色不吻合时由周瑜造成 1 点无伤害牌的技能伤害（清空 hasDamageCard，避免【奸雄】误拿此前牌）。
-static int aiPickFanjianSuit(const Player* source) {
-int cnt[4] = { 0, 0, 0, 0 };
-if (source != NULL) {
-for (size_t i = 0; i < source->handCards.size(); ++i) {
-int s = source->handCards[i].suit;
-if (s >= 0 && s < 4) cnt[s]++;
+// 【v1.2.8 反间非透视】目标 AI 选花色只读公开信息（observer 自己的手牌/明牌记忆/场上明牌/牌堆花色分布），
+// 严禁读取 source->handCards 任何元素的牌面/花色（仅允许使用公开的手牌张数 source->handCards.size()）。
+// 期望张数公式：expected[s] = knownSuit[s] + unknownH * remSuit[s] / remTotal
+//   knownSuit[s]  = observer 明牌记忆中确知在 source 手里的花色 s 张数
+//   otherKnownSuit[s] = observer 明牌记忆中确知在其他角色手里的花色 s 张数（同样已不在未知池）
+//   remSuit[s]    = max(0, suitPool[s] - knownSuit[s] - otherKnownSuit[s])（suitPool 来自 buildUnknownPoolBySuitAll）
+//   unknownH      = max(0, source 手牌张数 - knownTotal)；remTotal = Σ remSuit
+//   unknownH <= 0 或 remTotal <= 0 时退化为 expected[s] = knownSuit[s]；取严格最大值（并列取最小花色下标，确定性）。
+int Game::aiPickFanjianSuit(Player* observer, Player* source) {
+int knownSuit[4] = { 0, 0, 0, 0 };
+int otherKnownSuit[4] = { 0, 0, 0, 0 };
+int knownTotal = 0;
+if (observer != NULL) {
+for (size_t i = 0; i < observer->knownOppHand.size(); ++i) {
+const Card& c = observer->knownOppHand[i];
+if (c.suit < 0 || c.suit > 3) continue;
+Player* owner = (i < observer->knownOppOwner.size()) ? observer->knownOppOwner[i] : NULL;
+if (source != NULL && owner == source) { knownSuit[c.suit]++; knownTotal++; }
+else if (owner != NULL && owner != source) otherKnownSuit[c.suit]++;
 }
+}
+int suitPool[4] = { 0, 0, 0, 0 };
+int poolTotal = 0;
+if (observer != NULL) buildUnknownPoolBySuitAll(observer, seatOrder, discardPile, deckWithMounts, suitPool, poolTotal);
+int remSuit[4] = { 0, 0, 0, 0 };
+int remTotal = 0;
+for (int s = 0; s < 4; ++s) {
+int rem = suitPool[s] - knownSuit[s] - otherKnownSuit[s];
+if (rem < 0) rem = 0;
+remSuit[s] = rem;
+remTotal += rem;
+}
+int handSize = (source != NULL) ? (int)source->handCards.size() : 0; // 仅使用公开的手牌张数
+int unknownH = handSize - knownTotal;
+if (unknownH < 0) unknownH = 0;
+double expected[4];
+for (int s = 0; s < 4; ++s) {
+expected[s] = (double)knownSuit[s];
+if (unknownH > 0 && remTotal > 0) expected[s] += (double)unknownH * (double)remSuit[s] / (double)remTotal;
 }
 int best = 0;
-for (int s = 1; s < 4; ++s) if (cnt[s] > cnt[best]) best = s;
+for (int s = 1; s < 4; ++s) if (expected[s] > expected[best]) best = s;
 return best;
 }
 
@@ -1032,16 +1075,16 @@ Player* target = NULL;
 int chosenSuit = 0;
 int giveIdx = -1;
 if (current->isAI) {
-// 没有敌方角色时不把牌送给队友
+// 没有可攻击目标（非友方）时不把牌送给友方
 Player* best = NULL;
 for (size_t i = 0; i < cands.size(); ++i) {
 Player* q = cands[i];
-if (sameTeam(current, q)) continue;
+if (aiIsAlly(current, q)) continue;
 if (best == NULL || q->hp < best->hp
 || (q->hp == best->hp && q->handCards.size() < best->handCards.size())) best = q;
 }
 if (best == NULL) {
-cout << "AI 决策(反间)：没有敌方角色可反间，暂不发动。" << endl;
+cout << "AI 决策(反间)：没有合适的反间目标，暂不发动。" << endl;
 return false;
 }
 // 手牌只有一种花色时，对方选择同花色即可避免伤害，AI 不白送手牌
@@ -1055,7 +1098,7 @@ cout << "AI 决策(反间)：手牌只有一种花色，对方选择同花色即
 return false;
 }
 target = best;
-chosenSuit = aiPickFanjianSuit(current); // 目标 AI 视角：优先选择周瑜手牌中数量最多的花色
+chosenSuit = aiPickFanjianSuit(target, current); // 目标 AI 视角：只按公开信息估算周瑜手牌花色分布
 // 周瑜 AI 给出与所选花色不同、保留价值最低的一张手牌（确保造成伤害）
 int bestVal = 100000;
 for (size_t i = 0; i < current->handCards.size(); ++i) {
@@ -1064,7 +1107,7 @@ int v = aiKeepValue(current, current->handCards[i].type);
 if (v < bestVal) { bestVal = v; giveIdx = (int)i; }
 }
 if (giveIdx < 0) giveIdx = 0;
-cout << "AI 决策(反间)：令 " << target->name << " 选择花色（" << suitText(chosenSuit)
+cout << "AI 决策(反间)：预计 " << target->name << " 会选择花色（" << suitText(chosenSuit)
 << "），将" << cardLabel(current->handCards[giveIdx]) << "交给其并展示。" << endl;
 } else {
 cout << "  【反间】请选择目标角色:" << endl;
@@ -1081,7 +1124,7 @@ return false;
 }
 target = cands[tc - 1];
 if (target->isAI) {
-chosenSuit = aiPickFanjianSuit(current);
+chosenSuit = aiPickFanjianSuit(target, current); // 目标 AI 视角：仅公开信息估算
 cout << "  AI " << target->name << " 选择花色: " << suitText(chosenSuit) << endl;
 } else {
 cout << "  【反间】请选择一种花色:" << endl;

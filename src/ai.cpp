@@ -3,13 +3,39 @@
 #include "ai.h"
 using namespace std;
 
+// AI 判断对目标使用拆/顺是否划算：对方只剩残血【白银狮子】时，拆掉反而帮其回血
+bool aiWorthDisrupting(Player* target, bool toThief, Player* thief) {
+    if (target == NULL || target->totalCards() == 0) return false;
+    // 目标是我方友方（2v2 队友 / 身份局已表明的友方）：只有其判定区存在【乐不思蜀】/【兵粮寸断】/【闪电】时才值得帮拆
+    bool ally = (thief != NULL && thief != target)
+        && ((thief->game != NULL) ? thief->game->aiIsAlly(thief, target) : (thief->team == target->team));
+    if (ally) {
+        for (std::size_t j = 0; j < target->judgeArea.size(); ++j) {
+            CardType jt = target->judgeArea[j].type;
+            if (jt == CARD_LEBUSISHU || jt == CARD_BINGLIANGCUNDUAN || jt == CARD_SHANDIAN) return true;
+        }
+        return false;
+    }
+    // 敌方只剩判定区的牌（乐/兵/闪电）：拆了等于帮对手解除判定，不值得
+    if (target->handCards.empty() && !target->hasWeapon() && !target->hasArmor()
+        && !target->hasOffMount() && !target->hasDefMount() && !target->judgeArea.empty()) return false;
+    if (target->totalCards() == 1 && !target->hasWeapon() && target->armorType() == CARD_BAIYIN_SHI
+        && target->handCards.empty() && target->hp < target->maxHp) {
+        if (!(toThief && thief->hp < thief->maxHp)) return false;
+    }
+    // 【陆逊·连营】用【过河拆桥】拆掉其最后一张手牌会立刻触发连营补回一张，等于白亏一张牌，不值得
+    if (!toThief && target->general != NULL && target->general->hasLianying()
+        && target->handCards.size() == 1 && target->totalCards() == 1) return false;
+    return true;
+}
+
 // ==================== 无懈可击结算 ====================
 // 【AI 优化】AI 的【无懈可击】决策：不再掷骰子，按“锦囊类别 + 是否指向自己 + 自身状态”确定性判断
 // asCounter=true 表示场上已有一张【无懈可击】，轮到 AI 考虑是否反制（把原锦囊救回来）
 bool Game::aiShouldUseWuxie(Player* self, Player* target, CardType t, bool asCounter) {
 Player* other = otherPlayer(self);
 bool aimAtSelf = (target == self);
-bool aimAtAlly = (target != NULL && !aimAtSelf && sameTeam(self, target));
+bool aimAtAlly = (target != NULL && !aimAtSelf && aiIsAlly(self, target));
 if (self == currentTurnPlayer && !aimAtAlly) {
 // 自己使用的锦囊：只在被对方无懈时反制，救回自己的关键锦囊
 if (!asCounter) return false;
@@ -59,7 +85,7 @@ if (target != NULL && target->general != NULL && target->general->hasJizhi()
 && (t == CARD_WUZHONGSHENGYOU || t == CARD_SHUNSHOU || t == CARD_GUOHECHAIQIAO
 || t == CARD_JU_DUEL || t == CARD_NANMANRUQIN || t == CARD_WANJIANQIFA
 || t == CARD_HUOGONG || t == CARD_TAOYUAN)) {
-cout << "AI 应对【集智】：敌方黄月英使用锦囊会先摸一张牌，使用【无懈可击】压制其过牌。" << endl;
+cout << "AI 应对【集智】：对手黄月英使用锦囊会先摸一张牌，使用【无懈可击】压制其过牌。" << endl;
 return true;
 }
 if (t == CARD_WUZHONGSHENGYOU) return true;         // 直接抵消对手摸 2 张
@@ -71,7 +97,7 @@ if (target->hp <= 1) return true;
 bool allyHurt = false;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
 Player* q = seatOrder[i];
-if (q != NULL && !q->isDead && sameTeam(self, q) && q->hp < q->maxHp) { allyHurt = true; break; }
+if (q != NULL && !q->isDead && aiIsAlly(self, q) && q->hp < q->maxHp) { allyHurt = true; break; }
 }
 return !allyHurt;
 }
@@ -266,7 +292,7 @@ labels.push_back("判定区" + cardLabel(target->judgeArea[j]));
 }
 // 【2v2 AI 加强】目标是我方队友（用来帮队友拆掉判定区的乐/兵/闪电）：
 // 只考虑判定区并给最高优先级（乐 260 / 兵 230 / 闪电 180），手牌与装备区给负分避免误拆队友的牌
-bool allyTarget = (thief != NULL && thief != target && thief->team == target->team);
+bool allyTarget = (thief != NULL && thief != target && aiIsAlly(thief, target));
 if (allyTarget) {
 for (size_t i = 0; i < zs.size(); ++i) {
 if (i < judgeStart) { zs[i].first = -100; continue; }
@@ -290,7 +316,7 @@ int poolTotal = 0;
 aiCollectZoneScores(target, toThief, thief, zs, labels, poolTotal);
 if (zs.empty()) return -1;
 int handSize = (int)target->handCards.size();
-bool allyTarget = (thief != NULL && thief != target && thief->team == target->team);
+bool allyTarget = (thief != NULL && thief != target && aiIsAlly(thief, target));
 if (handSize > 0) {
 cout << "AI 记牌(" << (toThief ? "牵" : "拆") << ")：对手手牌 " << handSize
 << " 张，未知牌池 " << poolTotal << " 张，估算随机一张手牌价值 " << zs[0].first << "。";
@@ -299,7 +325,7 @@ int best = 0;
 for (size_t i = 1; i < zs.size(); ++i) {
 if (zs[i].first > zs[best].first) best = (int)i;
 }
-cout << "  最终选择" << (toThief ? "牵" : "拆") << (allyTarget ? "队友的" : "对手的") << labels[best]
+cout << "  最终选择" << (toThief ? "牵" : "拆") << (allyTarget ? "友方的" : "对方的") << labels[best]
 << "（价值 " << zs[best].first << "）。" << endl;
 if (zs[best].second < 0) return rng.below(handSize);
 return zs[best].second;
@@ -534,7 +560,7 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
 cout << "\n[AI 出牌阶段] " << current->name << " 思考中..." << endl;
 if (isMultiPlayerMode()) {
 opponent = aiPickPrimaryEnemy(current);
-if (opponent == NULL) { cout << "  没有可攻击的敌方角色，结束出牌阶段。" << endl; return; }
+if (opponent == NULL) { cout << "  没有可攻击的角色，结束出牌阶段。" << endl; return; }
 cout << "  AI 目标评估：本回合主要进攻 " << opponent->seat << "号位 " << opponent->name
 << "（距离 " << distanceBetween(current, opponent)
 << (inShaRange(current, opponent) ? "，可杀）" : "，暂不可及，改用锦囊/装备）") << endl;
@@ -584,7 +610,7 @@ int curAScore = (current->hasArmor()) ? armorScoreVsEnemies(current, (CardType)c
 int bestWi = -1, bestWScore = curWScore, bestAi = -1, bestAScore = curAScore;
 // 【AI 适配】敌方有【突袭】（张辽）：手牌会被偷走，装备留在装备区更安全，装备评分整体上调
 int tuxiBonus = aiEnemyHasTuxi(current) ? 15 : 0;
-if (tuxiBonus > 0) cout << "AI 应对【突袭】：敌方会偷手牌，优先把装备穿上。" << endl;
+if (tuxiBonus > 0) cout << "AI 应对【突袭】：对手会偷手牌，优先把装备穿上。" << endl;
 for (size_t i = 0; i < current->handCards.size(); ++i) {
 CardType t = current->handCards[i].type;
 if (isWeaponCard(t)) {
@@ -660,7 +686,7 @@ if (canChain) {
 cout << "AI 决策(铁索)：手有属性伤害来源，横置对手，准备传导属性伤害。" << endl;
 useTiesuo(current, opponent, 1);
 } else {
-cout << "AI 决策(铁索)：暂无属性伤害来源或敌方均已横置，重铸【铁索连环】换一张牌。" << endl;
+cout << "AI 决策(铁索)：暂无属性伤害来源或可横置目标均已横置，重铸【铁索连环】换一张牌。" << endl;
 useTiesuo(current, opponent, 4);
 }
 continue;
@@ -762,11 +788,11 @@ continue;
 {
 Player* gt = isMultiPlayerMode() ? aiPickDisruptTarget(current, false) : aiPickTarget(current, CARD_GUOHECHAIQIAO);
 if (gt != NULL && aiWorthDisrupting(gt, false, current)) {
-bool allyJudge = sameTeam(current, gt);
+bool allyJudge = aiIsAlly(current, gt);
 if (allyJudge) {
-// 队友判定区有乐/兵/闪电：有真实的【过河拆桥】先用它；没有则留给下面的【奇袭】处理
+// 友方判定区有乐/兵/闪电：有真实的【过河拆桥】先用它；没有则留给下面的【奇袭】处理
 if (current->findCard(CARD_GUOHECHAIQIAO) != -1) {
-cout << "AI 决策(解控)：队友 " << gt->name << " 判定区有延时锦囊，用【过河拆桥】帮其拆除。" << endl;
+cout << "AI 决策(解控)：友方 " << gt->name << " 判定区有延时锦囊，用【过河拆桥】帮其拆除。" << endl;
 useGuohe(current, gt);
 continue;
 }
@@ -782,14 +808,14 @@ continue;
 if (current->general != NULL && current->general->isQixi()) {
 Player* qt = isMultiPlayerMode() ? aiPickDisruptTarget(current, false) : aiPickTarget(current, CARD_GUOHECHAIQIAO);
 if (qt != NULL && aiWorthDisrupting(qt, false, current)) {
-bool allyJudge = sameTeam(current, qt);
+bool allyJudge = aiIsAlly(current, qt);
 int qi = aiPickQixiCard(current, opponent, allyJudge);
 if (qi != -1) {
 Card qc;
 ownCardAt(current, qi, qc);
 cout << "AI 决策(奇袭)：将黑色牌" << cardLabel(qc)
 << (qi >= (int)current->handCards.size() ? "（装备区）" : "")
-<< " 当【过河拆桥】对 " << (allyJudge ? "队友 " : "") << qt->name << " 使用。" << endl;
+<< " 当【过河拆桥】对 " << (allyJudge ? "友方 " : "") << qt->name << " 使用。" << endl;
 useQixiAsGuohe(current, qt, qi);
 continue;
 }
@@ -835,7 +861,7 @@ cout << "AI 应对【流离】：" << opponent->name << " 有牌可弃，且攻�
 // 【AI 应对·第五批武将】对手技能风险提示（与牌局实际相关的才打印）
 if (opponent->general != NULL) {
 if (opponent->general->isRende()) {
-cout << "AI 应对【仁德】：对手可把牌交给其队友并回复体力，优先压制其手牌与血线。" << endl;
+cout << "AI 应对【仁德】：对手可把牌交给其他角色并回复体力，优先压制其手牌与血线。" << endl;
 }
 if (opponent->general->hasJizhi()) {
 cout << "AI 应对【集智】：对手使用锦囊会摸一张牌，锦囊尽量用【无懈可击】抵消。" << endl;
@@ -849,19 +875,19 @@ cout << "AI 应对【克己】：对手本回合未出【杀】会跳过弃牌�
 if (opponent->general->isJijiu() && currentTurnPlayer != opponent && opponent->general != NULL) {
 bool hasRed = false;
 for (size_t k = 0; k < opponent->handCards.size(); ++k) if (opponent->handCards[k].red) { hasRed = true; break; }
-if (hasRed) cout << "AI 应对【急救】：对手回合外红色手牌可当【桃】，残血时不要低估其自救/救队友能力。" << endl;
+if (hasRed) cout << "AI 应对【急救】：对手回合外红色手牌可当【桃】，残血时不要低估其自救/救同伴的能力。" << endl;
 }
 if (opponent->general->isLijian() && !opponent->lijianUsed) {
 cout << "AI 应对【离间】：对手可弃牌令两名男性角色决斗，男性角色注意保留【杀】。" << endl;
 }
 if (opponent->general->isFanjian() && !opponent->fanjianUsed && !opponent->handCards.empty()) {
-cout << "AI 应对【反间】：对手可令你选择花色并交给你一张手牌，花色不符将受 1 点伤害；优先选择其手牌中数量最多的花色（若其兼有多种花色则难以避免）。" << endl;
+cout << "AI 应对【反间】：对手可令你选择花色并交给你一张手牌，花色不符将受 1 点伤害；按其手牌花色分布估算，优先选择其手中预期最多的花色（若其兼有多种花色则难以避免）。" << endl;
 }
 if (hasJijiangActive(opponent) && isMultiPlayerMode()) {
-cout << "AI 应对【激将】：对手为主公技持有者，可向蜀势力队友借【杀】，对蜀势力敌人保留【闪】。" << endl;
+cout << "AI 应对【激将】：对手为主公技持有者，可令同势力角色替其出【杀】，对同势力角色保留【闪】。" << endl;
 }
 if (hasHujiaActive(opponent)) {
-cout << "AI 应对【护驾】：对手可令魏势力角色替其出【闪】，优先拆掉其队友的手牌。" << endl;
+cout << "AI 应对【护驾】：对手可令同势力角色替其出【闪】，优先拆掉其手牌。" << endl;
 }
 if (hasJiuyuanActive(opponent)) {
 cout << "AI 应对【救援】：其他吴势力角色用【桃】救对手时额外回复1点体力，斩杀需多备一手伤害。" << endl;
@@ -904,8 +930,8 @@ if (isMultiPlayerMode()) {
 // 【多人 AI 优化】逐人估算“没【杀】的概率 × 收益权重”（队友受伤为负、敌方残血为正），正期望才放
 double aoeVal = teamAoeValue(current, CARD_NANMANRUQIN);
 useNm = (aoeVal >= 0.5) || (hasDuel && aoeVal >= -0.25);
-cout << "AI 多人评估：【南蛮入侵】我方期望收益 " << aoeVal
-<< (useNm ? "，决定使用。" : "，收益不足/会误伤队友，暂不使用。") << endl;
+cout << "AI 多人评估：【南蛮入侵】期望收益 " << aoeVal
+<< (useNm ? "，决定使用。" : "，收益不足/可能误伤，暂不使用。") << endl;
 } else {
 useNm = opponent->armorType() != CARD_TENGJIA && (hasDuel || pSha <= 50) && glR1 < 70;
 }
@@ -935,8 +961,8 @@ bool useWj = false;
 if (isMultiPlayerMode()) {
 double aoeVal = teamAoeValue(current, CARD_WANJIANQIFA);
 useWj = (aoeVal >= 0.5 && (hasFollowUpAttack || pShan < 60)) || (aoeVal >= 1.3);
-cout << "AI 多人评估：【万箭齐发】我方期望收益 " << aoeVal
-<< (useWj ? "，决定使用。" : "，收益不足/会误伤队友，暂不使用。") << endl;
+cout << "AI 多人评估：【万箭齐发】期望收益 " << aoeVal
+<< (useWj ? "，决定使用。" : "，收益不足/可能误伤，暂不使用。") << endl;
 } else {
 useWj = opponent->armorType() != CARD_TENGJIA && (hasFollowUpAttack || pShan < 50) && glR1 < 70;
 }
@@ -1081,11 +1107,11 @@ if (hasJijiangActive(current) && !current->jijiangTried && canUseShaNow && shaIn
 bool hasShuAlly = false;
 for (size_t k = 0; k < seatOrder.size(); ++k) {
 Player* q = seatOrder[k];
-if (q != NULL && !q->isDead && q != current && sameTeam(current, q) && q->general != NULL
+if (q != NULL && !q->isDead && q != current && aiIsAlly(current, q) && q->general != NULL
 && q->general->faction() == 2 && !q->handCards.empty()) { hasShuAlly = true; break; }
 }
 if (hasShuAlly) {
-cout << "AI 决策(激将)：手中没有有效【杀】，尝试发动主公技【激将】向蜀势力队友借【杀】。" << endl;
+cout << "AI 决策(激将)：手中没有有效【杀】，尝试发动主公技【激将】向同势力角色借【杀】。" << endl;
 if (useJijiang(current, opponent)) continue;
 } else {
 current->jijiangTried = true; // 没有同队蜀势力队友，本回合不再重复检查
@@ -1302,10 +1328,14 @@ if (q->armorType() == CARD_TENGJIA) continue; // 藤甲：南蛮 / 万箭均无�
 int pResp = estimateResponse(current, q, need); // 用记牌器估算，不偷看任何人的手牌
 if (need == CARD_SHAN && q->armorType() == CARD_BAGUA_ZHEN) pResp = dodgeRateWithArmor(q, pResp);
 double hurt = 1.0 - (double)pResp / 100.0;
-if (sameTeam(current, q)) {
-gain -= hurt * (q->hp <= 1 ? 2.4 : 1.0);
+int h = aiHostility(current, q);
+if (h < 0) {
+gain -= hurt * (q->hp <= 1 ? 2.4 : 1.0) * (-h / 100.0);
+} else if (h == 0) {
+// 身份未明：可能误伤友方，只按较低权重计收益
+gain += hurt * (q->hp <= 1 ? 2.0 : 1.0) * 0.35;
 } else {
-gain += hurt * (q->hp <= 1 ? 2.0 : 1.0);
+gain += hurt * (q->hp <= 1 ? 2.0 : 1.0) * (h / 100.0);
 }
 }
 return gain;
@@ -1321,16 +1351,18 @@ Player* q = seatOrder[i];
 if (q == NULL || q->isDead || q == victim) continue;
 if (!inShaRange(victim, q)) continue;
 double s = 0.0;
-bool isEnemy = !sameTeam(current, q);
+int h = aiHostility(current, q);
+bool isEnemy = (h > 0);
 s += isEnemy ? 100.0 : -100.0;                       // 只考虑让敌人打敌人
 if (isEnemy) {
 s += (4 - q->hp) * 8.0;                          // 残血敌人优先
 s += (100 - estimateResponse(current, q, CARD_SHAN)) * 0.25; // 越缺【闪】越值得逼杀
 if (q->armorType() == CARD_BAGUA_ZHEN) s -= 10.0;
+s += h * 0.1;                                    // 已表明敌意越高越优先（身份局）
 }
 if (s > bestScore) { bestScore = s; best = q; }
 }
-if (best != NULL && sameTeam(current, best)) return NULL; // 范围内没有敌人就不借刀
+if (best != NULL && aiHostility(current, best) <= 0) return NULL; // 范围内没有敌人就不借刀
 return best;
 }
 
@@ -1340,7 +1372,7 @@ for (size_t i = 0; i < seatOrder.size(); ++i) {
 Player* q = seatOrder[i];
 if (q == NULL || q->isDead || q == current) continue;
 if (!isMultiPlayerMode()) { if (q != (current == p1 ? p2 : p1)) continue; }
-else if (sameTeam(current, q)) continue;
+else if (aiIsAlly(current, q)) continue;
 if (q->weaponType() == w) return true;
 }
 return false;

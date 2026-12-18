@@ -74,7 +74,8 @@ virtual bool withMounts() const { return true; }
 };
 // 身份局（5 人 / 8 人）：自由混战 + 隐藏身份；主公身份公开，其余身份仅在结算时揭示。
 // 胜负由 Game::identityWinner() 判定：主公+忠臣胜 / 反贼胜 / 内奸胜。
-// 说明：AI 决策目前按“完整身份信息”评估同阵营/敌方（便于离线自检与压测），玩家界面只公开主公。
+// 说明：AI 默认按“公开信息视角”决策（只看主公公开身份与公开行为形成的 lordStance 信念，
+// 不读取其他角色的真实身份；Game::omniscientAI=true 可切回全知视角），玩家界面只公开主公。
 class ModeIdentity : public GameMode {
 public:
 explicit ModeIdentity(int count = 5) : n(count) {}

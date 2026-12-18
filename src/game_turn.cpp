@@ -184,26 +184,28 @@ else cout << "  AI " << other->name << " 手中没有【桃】。" << endl;
 continue;
 }
 if (other->isAI) {
-if (sameTeam(other, dyingPlayer)) {
+if (aiIsAlly(other, dyingPlayer)) {
 while (dyingPlayer->hp <= 0) {
 int gain = rescueHealAmount(other, dyingPlayer);
 if (other->findCard(CARD_TAO) != -1) {
 other->removeCard(CARD_TAO);
 dyingPlayer->hp += gain;
-cout << "  AI " << other->name << " 用【桃】救援队友 " << dyingPlayer->name
+recordPublicAction(other, dyingPlayer, 10); // 公开救援 → 站边偏向被救者
+cout << "  AI " << other->name << " 用【桃】救援 " << dyingPlayer->name
 << "（回复 " << gain << " 点，濒死者体力 " << dyingPlayer->hp << "）。" << endl;
 } else if (canUseJijiu(this, other)) {
 int ri = pickJijiuRedCard(other);
 if (ri < 0) break;
 Card rc = takeOwnCardAt(other, ri, true);
 dyingPlayer->hp += gain;
-cout << "  AI " << other->name << " 发动【急救】，将" << cardLabel(rc) << "当【桃】救援队友 "
+recordPublicAction(other, dyingPlayer, 10);
+cout << "  AI " << other->name << " 发动【急救】，将" << cardLabel(rc) << "当【桃】救援 "
 << dyingPlayer->name << "（回复 " << gain << " 点，濒死者体力 " << dyingPlayer->hp << "）。" << endl;
 } else break;
 }
 } else {
-// 【规则/AI 修复】AI 与濒死者是敌对关系，绝不会用【桃】救对手
-cout << "  AI " << other->name << " 是 " << dyingPlayer->name << " 的对手，不会用【桃】救援。" << endl;
+// AI 与濒死者非友方（含身份未明）时，不会用【桃】救援
+cout << "  AI " << other->name << " 选择不用【桃】救援 " << dyingPlayer->name << "。" << endl;
 }
 } else {
 while (dyingPlayer->hp <= 0 && (other->findCard(CARD_TAO) != -1 || canUseJijiu(this, other))) {
@@ -221,12 +223,13 @@ void Game::askForHelp(Player* rescuer, Player* dyingPlayer) {
 bool canJj = canUseJijiu(this, rescuer);
 if (rescuer->findCard(CARD_TAO) == -1 && !canJj) return;
 if (rescuer->isAI) {
-if (sameTeam(rescuer, dyingPlayer)) {
+if (aiIsAlly(rescuer, dyingPlayer)) {
 int gain = rescueHealAmount(rescuer, dyingPlayer);
 if (rescuer->findCard(CARD_TAO) != -1) {
 rescuer->removeCard(CARD_TAO);
 dyingPlayer->hp += gain;
-cout << "  AI " << rescuer->name << " 用【桃】救援队友 " << dyingPlayer->name << "（回复 " << gain << " 点）。" << endl;
+recordPublicAction(rescuer, dyingPlayer, 10);
+cout << "  AI " << rescuer->name << " 用【桃】救援 " << dyingPlayer->name << "（回复 " << gain << " 点）。" << endl;
 return;
 }
 if (canJj) {
@@ -234,14 +237,15 @@ int ri = pickJijiuRedCard(rescuer);
 if (ri >= 0) {
 Card rc = takeOwnCardAt(rescuer, ri, true);
 dyingPlayer->hp += gain;
-cout << "  AI " << rescuer->name << " 发动【急救】，将" << cardLabel(rc) << "当【桃】救援队友 " << dyingPlayer->name
+recordPublicAction(rescuer, dyingPlayer, 10);
+cout << "  AI " << rescuer->name << " 发动【急救】，将" << cardLabel(rc) << "当【桃】救援 " << dyingPlayer->name
 << "（回复 " << gain << " 点）。" << endl;
 return;
 }
 }
 }
-// 敌对关系：AI 不会花【桃】救对手
-cout << "  AI " << rescuer->name << " 拒绝用【桃】救援对手 " << dyingPlayer->name << "。" << endl;
+// 非友方（含身份未明）：AI 不会花【桃】救
+cout << "  AI " << rescuer->name << " 选择不用【桃】救援 " << dyingPlayer->name << "。" << endl;
 return;
 } else {
 rescuer->showHandCards();
@@ -262,6 +266,7 @@ return;
 rescuer->takeHandCardAt(ti, true);
 int gain = rescueHealAmount(rescuer, dyingPlayer);
 dyingPlayer->hp += gain;
+recordPublicAction(rescuer, dyingPlayer, 10);
 } else if (choice == 2 && canJj) {
 int ci = playerPickRedOwnCard(rescuer, "  请选择一张红色牌当【桃】使用（【急救】）:");
 if (ci == -1) {
@@ -271,6 +276,7 @@ return;
 Card rc = takeOwnCardAt(rescuer, ci, true);
 int gain = rescueHealAmount(rescuer, dyingPlayer);
 dyingPlayer->hp += gain;
+recordPublicAction(rescuer, dyingPlayer, 10);
 cout << "  " << rescuer->name << " 发动【急救】，将" << cardLabel(rc) << "当【桃】使用。" << endl;
 }
 }

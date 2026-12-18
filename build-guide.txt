@@ -113,3 +113,5 @@
 - v1.2.6：新增 HANDOFF.md（AI 交接文档：现状、架构入口、命令、不变量、已知问题 P0/P1/P2、下一步路线、扩展配方）；仅文档变更，测试仍为 smoke 212 / selftest --verify 422。
 
 - v1.2.7：修复 P0-1 全局牌堆计数污染（牌堆配置与各牌型张数收拢为 Game 实例字段 cardNum/cardNumTotal，移除全局 g_deckWithMounts/CARD_NUM/CARD_NUM_TOTAL/initCardCounts，AI 未知牌池/不变量/规则速查改读实例数据）；修复 P0-2 Game::loadSnapshot() 非事务缺陷（临时 Game 构建并校验后整体提交，失败时原对象 saveSnapshot() 逐字节与 turnBoundaryHook 不变，成功清理旧钩子，SGS_SNAPSHOT 2 兼容）；selftest --verify 新增 40 项回归（422→462），smoke 212。
+
+- v1.2.8：AI 公开信息视角——反间目标 aiPickFanjianSuit 改为只读公开信息（明牌记忆 + 未知牌池花色分布 + 公开手牌张数，不再读周瑜真实手牌）；身份局新增 Player::lordStance 站边信念（公开行为经 recordPublicAction 更新）与 Game::aiHostility/aiIsAlly/aiIsFoe，AI 目标/群体锦囊/救援/无懈/技能决策全部按公开信念判断（omniscientAI 开关可切回全知，非身份局输出逐字节不变）；身份局 AI 日志脱敏（结算前不含身份/阵营判断词）；SGS_SNAPSHOT 升至 3（g 行新增 omniscientAI，pflags 末尾新增 lordStance，校验范围与标志，拒绝旧版本）；selftest --verify 扩展到 532 项，smoke 212。

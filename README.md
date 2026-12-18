@@ -3,11 +3,24 @@
 军争篇官方真牌堆（1v1 153 张不含坐骑 / 多人模式 160 张含官方 7 张坐骑）、**28 名武将**（27 名具名武将进入「标将池」：五虎上将 + 标准版补齐 + 袁术，开局随机抽 5 名供玩家五选一）、
 **1v1 单挑 / 无限火力 / 2v2 团队战 / 5 人、8 人身份局**、距离系统与座位位置显示、C++17 多文件工程。
 
-当前版本：**v1.2.7**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
+当前版本：**v1.2.8**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
 
 ## 更新日志
 
 > 约定：每次更新必须递增根目录 `VERSION`，并在本节顶部按版本号记录变更（详见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 第 4 节）。
+
+### v1.2.8（2026-12-18）
+
+**改进：AI 公开信息视角（反间非透视 + 身份局行为信念 + 日志脱敏）**
+- **反间非透视**：`Game::aiPickFanjianSuit(observer, source)` 改为只读公开信息——观察者的明牌记忆（`knownOppHand/knownOppOwner`，区分“确知在周瑜手里”与“确知在别人手里”）、场上明牌与牌堆花色分布（`buildUnknownPoolBySuitAll`），仅使用公开的周瑜手牌张数；期望张数 `expected[s] = knownSuit[s] + unknownH * remSuit[s] / remTotal`（`remSuit[s] = max(0, suitPool[s] - knownSuit[s] - otherKnownSuit[s])`，`unknownH = max(0, handSize - knownTotal)`），严格取最大、并列取最小花色下标；不再读取 `source->handCards` 的任何牌面/花色。
+- **身份局行为信念 `lordStance`**：`Player` 新增 `lordStance`（[-100,100]，正=亲主公、负=反主公、0=未表明），只由公开行为经 `Game::recordPublicAction()` 更新：伤害/杀/决斗/延时锦囊/火攻/拆/顺/借刀/奇袭/离间等攻击行为计负，桃/急救救援、仁德、结姻、青囊、主公技响应、遗计交牌等援助行为计正；目标为主公直接计入，目标为已阵亡揭示或已跳反（≤-10）/已表忠（≥10）者按相反方向折算；`setupIdentitySeats()/assignIdentities()` 重置为 0，`validateInvariants()` 校验范围。
+- **AI 关系接口**：新增 `Game::aiHostility/aiIsAlly/aiIsFoe`；身份局默认（`Game::omniscientAI=false`）下，主公/忠臣视主公与已表忠者为友方、已跳反者为敌人、身份未明者为 0（可攻击但降权、不救援/不给关键牌）；反贼视主公与已表忠者为敌、已跳反者为友、未明者为 0；内奸动态平衡（尚有第三方时保主公，仅剩主公与自己时反攻；压制已跳反者，反贼势大时暂缓打已表忠者）。`sameTeam` 仍用于胜负/结算等规则层；`enemiesOf/alliesOf`、目标选择、群体锦囊/桃园期望、救援、无懈、仁德/结姻/青囊/离间/激将/突袭/遗计/观星/裸衣/流离/借刀/铁索/奇袭/解控等 AI 决策全部改走 `aiIsAlly/aiIsFoe/aiHostility`；非身份局与 `omniscientAI=true` 时退化为真实阵营，1v1/无限火力/2v2 输出逐字节不变。
+- **日志脱敏**：身份局 AI 日志不再出现“队友/敌方/敌人/忠臣/反贼/内奸/同阵营/盟友/己方”等可反推隐藏身份的措辞（改为“对方/友方/其他角色/同势力角色”等中性表述）；结算面板（`本 局 结 算`）之后仍正常揭示全部身份。
+- **快照 `SGS_SNAPSHOT 3`**：`g` 行新增 `omniscientAI`，`pflags` 行末尾新增 `lordStance`；加载校验 `lordStance ∈ [-100,100]`、`omniscientAI ∈ {0,1}`；旧版本（v2 及更早）快照被拒绝。
+
+**测试**
+- `tests/selftest.cpp`：更新周瑜反间 AI/玩家驱动旧断言以匹配非透视行为；新增 v1.2.8 场景（`--verify` 462 → 532 项）：反间观察者不读源真实花色（同公开状态、不同真实手牌结果相同；明牌偏置与全知确定花色）、身份局 `lordStance` 开局/攻击主公跳反/忠臣救援表忠/目标选择偏好/全知开关切换、5/8 人 AI 对局结算前日志零身份词扫描、快照 v3 保存/恢复 `lordStance` 与 `omniscientAI` 及拒绝 v2/越界 `lordStance`/非法 `omniscientAI` 标志。
+- 验证：零警告编译；`smoke_test` 212 项、`sgs_selftest --verify` 532 项、CTest 4/4；全模式 `ai` / `script` fuzz 各 1250 局（250×5）通过。
 
 ### v1.2.7（2026-12-18）
 
@@ -106,7 +119,7 @@
 | `tests/smoke_test.cpp` | 冒烟回归测试（牌堆守恒、实体牌 uid、明牌记忆、同归于尽平局、国色实体牌还原、反馈拿白银狮子回血、边界防护、不变量自检等） |
 | `tests/selftest.cpp` | 自检可执行 `sgs_selftest`：确定性重放、**回合边界快照→恢复→续跑的变形测试**、AI/随机玩家输入 fuzz、不变量故障注入自检、官方规则场景矩阵、失败材料落盘与复现命令 |
 | `CMakeLists.txt` / `Makefile` / `.gitignore` | CMake 与 Makefile 构建脚本（UTF-8 源码、依赖跟踪、`test`/`fuzz`/`selftest`/`clean` 目标、可选 ASan/UBSan）与忽略规则 |
-| `VERSION` / `scripts/release_notes.py` | 当前版本号（`1.2.7`）与发布说明生成脚本（从 README 更新日志提取对应版本） |
+| `VERSION` / `scripts/release_notes.py` | 当前版本号（`1.2.8`）与发布说明生成脚本（从 README 更新日志提取对应版本） |
 | `HANDOFF.md` | AI 交接文档：现状、架构入口、命令、不变量、已知问题（P0/P1/P2）、下一步路线与扩展配方 |
 | `.github/workflows/ci.yml` | GitHub Actions：Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW 多平台构建与测试；Linux+Windows 通过即发布三平台 Release，macOS 成功后由 `attach-macos` 补传 |
 
@@ -141,7 +154,7 @@ ctest --test-dir build --output-on-failure
 ./sgs_selftest --replay <gameSeed> --mode duel|barrage|team|identity5|identity8 --policy ai|script --out failures
 ```
 
-`--verify` 当前共 **462 项检查**（含五种模式快照变形测试、P0-1/P0-2 实例隔离与快照事务回归、身份局/方天画戟/周瑜技能/规则场景矩阵、输入录制回放与 delta-debug 合成测试）。
+`--verify` 当前共 **532 项检查**（含五种模式快照变形测试、P0-1/P0-2 实例隔离与快照事务回归、身份局/方天画戟/周瑜技能/规则场景矩阵、v1.2.8 反间非透视/身份局公开信念/日志脱敏/快照 v3 场景、输入录制回放与 delta-debug 合成测试）。
 
 - **确定性**：每局使用 `Game(seed)` 自有 `Rng`（xoshiro256** + 拒绝采样 + 自实现洗牌），洗牌/选将/判定/随机选牌全部可复现。
 - **不变量与快速失败**：`Game::validateInvariants()` 在发牌后、每回合结束与终局执行；失败抛 `InvariantViolation`（普通游戏未捕获即快速失败，自检捕获后落盘）。检查项：牌数守恒（按实体牌型）、`uid` 唯一、手牌账本守恒 `totalDrawn+gainedCount-totalUsed==handCards.size()`、`leftByType` 汇总一致、体力范围、座位/队伍/主公、明牌记忆无重复/无过期。
@@ -250,21 +263,21 @@ ctest --test-dir build --output-on-failure
 - **周瑜（3 血 · 吴）**：标准版最后一名补齐的武将，快捷键 `f` 发动【反间】；AI 威胁评估 +2。
 - **【英姿】**：摸牌阶段，你可以额外摸一张牌。实现 `GeneralZhouYu::onDrawPhase`（接管摸牌阶段摸 `drawCount()+1` 张；AI 必发动并打印决策，玩家通过 `skillConfirm` 确认；与【庸肆】等不叠加，因为技能优先接管摸牌阶段）。自检验证 AI 摸 3 张且摸牌账本 +3。
 - **【反间】**：出牌阶段限一次，你可以令一名其他角色选择一种花色，然后该角色获得你的一张手牌并展示之，若此牌与所选花色不吻合，则你对其造成 1 点伤害。实现 `Game::useFanjianSkill` + `Player::fanjianUsed`（回合开始重置）：
-  - 目标先选花色：AI 目标选择周瑜手牌中数量最多的花色（平局按 黑桃→红桃→梅花→方块 取先者）；玩家目标通过四选一菜单选择。
+  - 目标先选花色：AI 目标按公开信息估算周瑜手牌花色分布（`aiPickFanjianSuit`：观察者明牌记忆中确知在周瑜手里的花色张数 + 未知手牌按剩余未知牌池花色比例分配，不读取周瑜真实手牌；平局取花色下标最小者）；玩家目标通过四选一菜单选择。
   - 周瑜交出一张手牌：AI 优先从“花色不同于所选花色”的手牌中取 `aiKeepValue` 最低者（确保造成伤害），且仅当自己手牌至少含两种花色时才发动（否则对方选同花色即可避免伤害，白送手牌）；玩家从手牌中自选（必选，不提供取消）。
   - 牌离开周瑜手牌（`takeHandCardAt(idx, false)`，计入 `totalUsed`）→ 目标 `gainCard(c, false)`（计入 `gainedCount`），不进入弃牌堆；展示后所有其他角色经 `noteKnownCard` 记住该牌现在在目标手中。
   - 花色不吻合时周瑜对其造成 1 点技能伤害：清空 `hasDamageCard` 并通过 `DamageSourceGuard` 指定伤害来源（伤害无牌，避免【奸雄】误拿此前结算的牌）；可正常触发【反馈】【刚烈】等受伤/濒死结算。
   - 每回合限一次（再次输入 `f` 提示已发动）；无手牌或无其他存活角色时不可发动。
-- **快照**：`SGS_SNAPSHOT` 版本升至 **2**，`pflags` 新增 `fanjianUsed`；旧版本快照会被 `loadSnapshot` 拒绝。
+- **快照**：`SGS_SNAPSHOT` 版本升至 **2**（v1.2.8 起为 **3**，见更新日志），`pflags` 新增 `fanjianUsed`；旧版本快照会被 `loadSnapshot` 拒绝。
 
 ## 主公 / 身份 / 拼点（身份局已可玩）
 
 - **身份枚举**：`Player::identity`（`ID_NONE / ID_LORD 主公 / ID_LOYALIST 忠臣 / ID_REBEL 反贼 / ID_RENEGADE 内奸`）与 `identityName()`；`Game::assignIdentities(playerCount, lordSeat)` 按人数（2/3/4/5/8 人）分配并洗牌；5/8 人身份局由 `ModeIdentity` 启用并分配身份，1v1/2v2 保持 `ID_NONE`，不分配身份、`identityWinner()` 返回 0，原有胜负判定不变。
 - **主公**：`Game::setLord(p)`：体力上限 +1 并回复 1 点（`setGeneral` 内按 `isLord` 计入上限，避免换将丢失）、`identity=ID_LORD`（重复设置会先清理旧主公）；`Game::lordPlayer` 记录当前主公。
-- **主公技**：`hasJijiangActive / hasHujiaActive / hasJiuyuanActive`（本人拥有，或袁术【伪帝】且当前主公为对应武将时视为拥有）；【激将】见刘备条，【护驾】在【闪】响应失败后询问魏势力（faction 1）其他存活角色，【救援】在吴势力（faction 3）其他角色对主公孙权的濒死救援中额外 +1 体力（`rescueHealAmount`）。`Game::askFactionCard` 按座次询问同势力角色：AI 仅同队才响应，玩家可选择打出的实体牌。
+- **主公技**：`hasJijiangActive / hasHujiaActive / hasJiuyuanActive`（本人拥有，或袁术【伪帝】且当前主公为对应武将时视为拥有）；【激将】见刘备条，【护驾】在【闪】响应失败后询问魏势力（faction 1）其他存活角色，【救援】在吴势力（faction 3）其他角色对主公孙权的濒死救援中额外 +1 体力（`rescueHealAmount`）。`Game::askFactionCard` 按座次询问同势力角色：AI 仅对友方（身份局按公开信念判断）才响应，玩家可选择打出的实体牌。
 - **身份胜负**：`identityWinner()` 按官方口径：全员阵亡 → 平局；主公存活且无反贼/内奸存活 → 主忠胜；主公阵亡且仅剩内奸 1 名存活 → 内奸胜；主公阵亡其余情况 → 反贼胜。
 - **拼点**：`Game::pindian(initiator, target)` 双方各以一张手牌拼点（点数大者赢，点数相同发起者输，拼点牌均进弃牌堆，不能拒绝，无手牌不能成为目标）；AI 用 `aiPickPindianCard`（第一轮保留 `aiKeepValue>=75` 的保命牌取点数最大，之后全体取最大），玩家自选（不能取消）。标准版 26 将暂无武将直接使用拼点，接口为后续军争/太史慈等铺路。
-- **可玩身份局（5 人 / 8 人）**：`ModeIdentity` 提供军争 160 张牌堆（含坐骑）、每人开局 4 张、身份隐藏（只公开主公，结算面板揭示）、按身份阵营的多人结算（AOE/桃园/五谷/铁索/借刀/濒死求援/AI 目标评分）以及主公阵亡后立即结束当前出牌阶段/回合。当前 AI 使用完整身份信息决策（离线简化），玩家界面仍只公开主公。
+- **可玩身份局（5 人 / 8 人）**：`ModeIdentity` 提供军争 160 张牌堆（含坐骑）、每人开局 4 张、身份隐藏（只公开主公，结算面板揭示）、按身份阵营的多人结算（AOE/桃园/五谷/铁索/借刀/濒死求援/AI 目标评分）以及主公阵亡后立即结束当前出牌阶段/回合。当前 AI 使用公开信息视角决策（只看主公公开身份与公开行为形成的 `lordStance` 站边信念，不读取其他角色真实身份；`Game::omniscientAI=true` 可切回全知视角用于对比/调试），身份局 AI 日志已脱敏，玩家界面仍只公开主公。
 - **1v1 / 2v2 适配**：身份与主公机制在 1v1/2v2 下默认关闭（`assignIdentities` 不被调用，`lordPlayer==NULL`），不影响既有模式与测试。
 
 ## 工程约定
