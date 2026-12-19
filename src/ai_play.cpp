@@ -194,687 +194,787 @@ int threshold = targetingAllyJudge ? 60 : 55;
 return (bestCost < threshold) ? best : -1;
 }
 
-// ==================== AI 核心出牌逻辑 (优先级决策循环) ====================
-void Game::aiPlayPhase(Player* current, Player* opponent) {
-cout << "\n[AI 出牌阶段] " << current->name << " 思考中..." << endl;
-if (isMultiPlayerMode()) {
-opponent = aiPickPrimaryEnemy(current);
-if (opponent == NULL) { cout << "  没有可攻击的角色，结束出牌阶段。" << endl; return; }
-cout << "  AI 目标评估：本回合主要进攻 " << opponent->seat << "号位 " << opponent->name
-<< "（距离 " << distanceBetween(current, opponent)
-<< (inShaRange(current, opponent) ? "，可杀）" : "，暂不可及，改用锦囊/装备）") << endl;
-}
-if (current->general != NULL && current->general->shaLimit() > 1) {
-cout << "  AI 技能【" << generalSkillText(current) << "】：本回合使用【杀】无次数限制。" << endl;
-}
-int safetyLimit = 60; // 陆逊【连营】可能连续补牌，放宽循环上限
-while (safetyLimit-- > 0) {
-// [修复3] 死亡检查
-if (current->isDead) break;
-if (isIdentityMode() && mode != NULL && mode->isGameOver(this)) break; // 身份局胜负已分：立即停止出牌
-if (isMultiPlayerMode()) {
-opponent = aiPickPrimaryEnemy(current); // 每轮重新评估最合适的进攻目标
-if (opponent == NULL) break;
-} else if (opponent == NULL || opponent->isDead) break;
-int handLimit = max(1, current->hp) + mode->handLimitBonus();
-// 【袁术·庸肆】弃牌阶段开始时还要额外弃 X 张手牌，AI 按“实际可保留手牌 = 体力上限 + X”判断是否溢出手牌
-int yongsiPenalty = 0;
-if (current->general != NULL && current->general->isYongsi()) yongsiPenalty = aliveFactionCount();
-int opponentHandSize = (int)opponent->handCards.size();
-(void)opponentHandSize;
-// 【黄盖·苦肉 AI 加强】由 aiShouldKurou 综合判断（手牌数 / 体力 / 手里是否有【桃】自救）
-if (current->general != NULL && current->general->isKurou() && aiShouldKurou(current, opponent)) {
-cout << "AI 决策(苦肉)：体力 " << current->hp << "，手牌 " << current->handCards.size()
-<< (current->hp == 1 ? " 张（有【桃】自救，苦肉换牌）" : " 张（苦肉补牌）")
-<< "，发动【苦肉】。" << endl;
-useKurouSkill(current);
-continue;
-}
-// 应对【古锭刀】：对手装古锭刀时保留至少一张手牌，避免空手时被打伤害+1（陆逊【连营】失最后手牌即刻摸 1，不空手）
-if (enemyHasWeapon(current, CARD_GUDING_DAO) && (int)current->handCards.size() <= 1
-&& !(current->general != NULL && current->general->hasLianying())) {
-// 例外：最后一张牌若足以斩杀，优先收人头
-bool lethalSha = (opponent->hp <= 1) && aiHasEffectiveSha(current, opponent)
-&& inShaRange(current, opponent)
-&& (current->weaponType() == CARD_ZHUGE_LIANNU || current->shaUsedCount < shaLimitFor(current));
-if (!lethalSha) {
-cout << "AI 顾忌对手的【古锭刀】：保留最后一张手牌，避免空手被增伤。" << endl;
-break;
-}
-}
-// 优先级0：装备——按当前局势评估装备价值，穿上更强的武器/防具/坐骑
-// 技能联动：白银狮子残血顶替回血、孙尚香枭姬顶替换牌、陆逊连营清手、诸葛连弩多杀保护（方天多人估值见 weaponScoreVsEnemies）
-{
-// 【2v2 AI 优化】装备价值按“对所有存活敌人分别评估取最高”计算（例如任意敌人有藤甲→朱雀更值、任意敌人有防具→青釭更值；方天画戟按存活敌人数估值）
-int curWScore = (current->hasWeapon()) ? weaponScoreVsEnemies(current, (CardType)current->weaponType()) : 0;
-int curAScore = (current->hasArmor()) ? armorScoreVsEnemies(current, (CardType)current->armorType()) : 0;
-// 【诸葛连弩】多杀保护：手中还有 ≥2 张可用【杀】（含转化杀）且能打到敌人时，避免被普通武器轻易顶掉
-int usableShaCount = current->countCard(CARD_SHA);
-if (current->general != NULL) usableShaCount += (int)collectConvertSha(current).size();
-bool liannuCanHit = false;
-if (isMultiPlayerMode()) {
-std::vector<Player*> foes = enemiesOf(current);
-for (size_t k = 0; k < foes.size(); ++k) {
-if (foes[k] != NULL && !foes[k]->isDead && inShaRange(current, foes[k]) && !kongchengBlocks(foes[k])) { liannuCanHit = true; break; }
-}
-} else {
-liannuCanHit = (opponent != NULL && !opponent->isDead && inShaRange(current, opponent));
-}
-bool protectLiannu = (current->weaponType() == CARD_ZHUGE_LIANNU && usableShaCount >= 2 && liannuCanHit);
-if (protectLiannu) curWScore += 70;
-bool hasXiaoji = (current->general != NULL && current->general->hasXiaoji());
-bool lianyingSingleEquip = (current->general != NULL && current->general->hasLianying()
-&& current->handCards.size() == 1
-&& (isWeaponCard(current->handCards[0].type) || isArmorCard(current->handCards[0].type) || isMountCard(current->handCards[0].type)));
-int bestWi = -1, bestWScore = curWScore, bestAi = -1, bestAScore = curAScore;
-// 【AI 适配】敌方有【突袭】（张辽）：手牌会被偷走，装备留在装备区更安全，装备评分整体上调
-int tuxiBonus = aiEnemyHasTuxi(current) ? 15 : 0;
-if (tuxiBonus > 0) cout << "AI 应对【突袭】：对手会偷手牌，优先把装备穿上。" << endl;
-for (size_t i = 0; i < current->handCards.size(); ++i) {
-CardType t = current->handCards[i].type;
-if (isWeaponCard(t)) {
-int s = weaponScoreVsEnemies(current, t) + tuxiBonus;
-// 【孙尚香·枭姬】顶替已有武器可摸 2 张（不顶掉受保护的连弩多杀）
-if (hasXiaoji && current->hasWeapon() && !protectLiannu) s += 24;
-// 【陆逊·连营】手牌仅剩最后一张装备牌：装备上场立刻触发连营摸 1 张
-if (lianyingSingleEquip) s += 25;
-if (s > bestWScore) { bestWScore = s; bestWi = (int)i; }
-} else if (isArmorCard(t)) {
-int s = armorScoreVsEnemies(current, t) + tuxiBonus;
-// 当前穿的是【白银狮子】：换下立刻回复 1 点体力（相当于一张【桃】），残血时更果断顶替回血
-if (current->armorType() == CARD_BAIYIN_SHI && current->hp < current->maxHp) {
-int healBonus = (current->hp <= 1) ? 55 : ((current->hp <= 2) ? 38 : 26);
-s += healBonus;
-}
-// 【孙尚香·枭姬】顶替防具可摸 2 张；残血时不轻易卸掉关键保命防具（八卦/仁王/藤甲）
-if (hasXiaoji && current->hasArmor()) {
-bool keyDefense = (current->hp <= 1 && current->armorType() != CARD_BAIYIN_SHI);
-if (!keyDefense) s += 24;
-}
-if (lianyingSingleEquip) s += 25;
-if (s > bestAScore) { bestAScore = s; bestAi = (int)i; }
-}
-}
-if (bestWi >= 0) { equipCard(current, bestWi); continue; }
-if (bestAi >= 0) { equipCard(current, bestAi); continue; }
-// 坐骑：空槽直接装备；已有同类坐骑时仅在评分高于当前坐骑时更换（枭姬顶替摸 2 / 连营清手摸 1 可触发换装）
-int bestMi = -1, bestMScore = 0;
-for (size_t i = 0; i < current->handCards.size(); ++i) {
-CardType t = current->handCards[i].type;
-if (!isMountCard(t)) continue;
-int s = mountScoreVsEnemies(current, t) + tuxiBonus;
-bool empty = isOffMountCard(t) ? !current->hasOffMount() : !current->hasDefMount();
-int curMScore = 0;
-if (!empty) {
-CardType curMt = isOffMountCard(t) ? (CardType)current->offMountType() : (CardType)current->defMountType();
-curMScore = mountScoreVsEnemies(current, curMt) + tuxiBonus;
-}
-if (hasXiaoji && !empty) s += 24; // 顶替已有坐骑触发【枭姬】摸 2 张
-if (lianyingSingleEquip) s += 25; // 最后一张手牌装备坐骑触发【连营】摸 1 张
-if (s > curMScore && s > bestMScore) { bestMScore = s; bestMi = (int)i; }
-}
-if (bestMi >= 0) { equipCard(current, bestMi); continue; }
-}
-// 优先级1：生存——血量不满先吃【桃】
-if (current->hp < current->maxHp && current->findCard(CARD_TAO) != -1) {
-cout << "AI 决策(回血)：血量未满，使用【桃】。" << endl;
-useTao(current);
-continue;
-}
-// 优先级2：过牌——先【无中生有】扩大选择面
-if (current->findCard(CARD_WUZHONGSHENGYOU) != -1) {
-cout << "AI 决策(过牌)：使用【无中生有】补充手牌。" << endl;
-useWuzhongshengyou(current);
-continue;
-}
-// 优先级2b：过牌——【五谷丰登】自己先挑一张，稳赚一张牌
-if (current->findCard(CARD_WUGU) != -1) {
-cout << "AI 决策(过牌)：使用【五谷丰登】，自己先挑一张。" << endl;
-useWugu(current, opponent);
-continue;
-}
-// 优先级2c：【桃园结义】——自己缺血且不亏时使用
-bool taoyuanOK = isMultiPlayerMode()
-? teamTaoyuanGood(current)
-: (current->hp < current->maxHp && (opponent->hp >= opponent->maxHp || current->hp <= opponent->hp));
-if (current->findCard(CARD_TAOYUAN) != -1 && taoyuanOK) {
-cout << "AI 决策(回复)：使用【桃园结义】，双方各回复1点体力。" << endl;
-useTaoyuan(current, opponent);
-continue;
-}
-// 优先级2d：【铁索连环】——有属性伤害来源就横置对手，否则重铸过牌
-if (current->findCard(CARD_TIESUO) != -1) {
-bool hasElemSource = (current->findCard(CARD_HUOGONG) != -1);
-for (size_t i = 0; i < current->handCards.size(); ++i) {
-if (current->handCards[i].type == CARD_SHA && current->handCards[i].attr != ELEM_NONE) {
-hasElemSource = true;
-}
-}
-if (current->weaponType() == CARD_ZHUQUE && current->findCard(CARD_SHA) != -1) hasElemSource = true;
-bool canChain = false;
-if (hasElemSource) {
-if (isMultiPlayerMode()) {
-// 【2v2 修复】主攻目标可能已横置，但只要还有未横置的敌人，就应继续用铁索横置之
-Player* tt = aiPickTarget(current, CARD_TIESUO);
-canChain = (tt != NULL && !tt->chained);
-} else {
-canChain = (opponent != NULL && !opponent->chained);
-}
-}
-if (canChain) {
-cout << "AI 决策(铁索)：手有属性伤害来源，横置对手，准备传导属性伤害。" << endl;
-useTiesuo(current, opponent, 1);
-} else {
-cout << "AI 决策(铁索)：暂无属性伤害来源或可横置目标均已横置，重铸【铁索连环】换一张牌。" << endl;
-useTiesuo(current, opponent, 4);
-}
-continue;
-}
-// 优先级2e：【借刀杀人】——对手装备武器时，逼其出杀或弃掉武器
-if (current->findCard(CARD_JIEDAO) != -1) {
-Player* victim = isMultiPlayerMode() ? aiPickJiedaoVictim(current)
-: ((opponent->hasWeapon() && inShaRange(opponent, current)) ? opponent : NULL);
-if (victim != NULL) {
-cout << "AI 决策(借刀)：" << victim->name << " 装备武器，使用【借刀杀人】逼其出杀或交出武器。" << endl;
-useJiedao(current, victim);
-continue;
-}
-}
-// 优先级2f：【火攻】——结合全局记牌器与明牌记忆：确知目标有同花色可弃牌时 100% 必中；
-// 目标穿【藤甲】/已横置时更积极；自己可弃花色极单一且无明牌依据时减少盲目空放
-if (current->findCard(CARD_HUOGONG) != -1) {
-Player* hg = aiPickTarget(current, CARD_HUOGONG);
-if (hg != NULL && !hg->handCards.empty()) {
-int matched = 0, poolTotal = 0;
-int knownSuit = aiHuogongKnownSuit(current, hg);
-int pHuo = estimateHuogong(current, hg, matched, poolTotal);
-int huoThreshold = (hg->hp <= 1) ? 35 : 50; // 目标残血可斩杀时更积极
-bool ownSuit[4] = { false, false, false, false };
-for (size_t k = 0; k < current->handCards.size(); ++k) {
-const Card& c = current->handCards[k];
-if (c.type == CARD_HUOGONG) continue;
-if (c.suit >= 0 && c.suit < 4 && cardKeepValue(current, c.type) < 60) ownSuit[c.suit] = true;
-}
-int ownSuitKinds = 0;
-for (int su = 0; su < 4; ++su) if (ownSuit[su]) ++ownSuitKinds;
-bool lethalFire = (hg->hp <= 1) || (hg->hp <= 2 && hg->armorType() == CARD_TENGJIA);
-if (knownSuit != -1) {
-huoThreshold = 0;
-cout << "AI 明牌(火攻)：已知 " << hg->name << " 手中有" << suitText(knownSuit)
-<< "花色明牌且自己可弃同花色牌，火攻必中（100%）！" << endl;
-} else {
-// 【AI 优化】目标穿【藤甲】：【火攻】命中是 2 点火焰伤害（藤甲 +1），阈值下调更积极
-if (hg->armorType() == CARD_TENGJIA) {
-huoThreshold = max(10, huoThreshold - 20);
-cout << "AI 应对【藤甲】：【火攻】命中将造成 2 点火焰伤害，阈值下调为 " << huoThreshold << "%。" << endl;
-}
-// 【铁索连环】目标已横置：属性伤害可传导给其他横置角色
-if (hg->chained) huoThreshold = max(10, huoThreshold - 10);
-// 手牌花色极单一（仅 0~1 种可弃花色）且没有明牌支撑：非压血斩杀时提高阈值，减少盲目空放
-if (ownSuitKinds <= 1 && !lethalFire) {
-huoThreshold += 20;
-cout << "AI 决策(火攻)：自己可弃花色仅 " << ownSuitKinds << " 种且无明牌依据，降低盲目火攻（阈值 " << huoThreshold << "%）。" << endl;
-}
-}
-if (pHuo >= huoThreshold) {
-cout << "AI 记牌(火攻)：" << hg->name << " 手牌 " << hg->handCards.size() << " 张，未知牌池 "
-<< poolTotal << " 张，其中与我可弃花色相同的共 " << matched
-<< " 张，估算火攻可命中概率 " << pHuo << "%（阈值 " << huoThreshold << "%），火攻！" << endl;
-useHuogong(current, hg);
-continue;
-}
-cout << "AI 记牌(火攻)：估算可命中概率仅 " << pHuo << "%（阈值 " << huoThreshold
-<< "%），暂不使用【火攻】。" << endl;
-}
-}
-// 优先级3：控场——对手判定区为空时贴延时锦囊
-// 【AI 优化】乐不思蜀：只要对手手里/场上有牌（或有威胁）就贴，跳过一个出牌阶段的收益远高于留牌；
-// 兵粮寸断：直接断掉对手下回合 2 张过牌，条件满足就贴（官方：兵粮限距离 1）。
-{
-Player* lt = aiPickTarget(current, CARD_LEBUSISHU);
-Player* bt = aiPickTarget(current, CARD_BINGLIANGCUNDUAN);
-bool ltGuicai = (lt != NULL && lt->general != NULL && lt->general->isGuicai() && !lt->handCards.empty());
-bool btGuicai = (bt != NULL && bt->general != NULL && bt->general->isGuicai() && !bt->handCards.empty());
-if (lt != NULL && lt->judgeArea.empty() && current->findCard(CARD_LEBUSISHU) != -1
-&& (lt->handCards.size() >= 1 || lt->totalCards() >= 1 || lt->hp <= 2)) {
-if (ltGuicai) {
-cout << "AI 应对【鬼才】：" << lt->name << " 有手牌可以改判，【乐不思蜀】很可能被改成红桃失效，暂不贴。" << endl;
-} else {
-cout << "AI 决策(控场)：" << lt->name << " 手牌 " << lt->handCards.size()
-<< " 张，贴【乐不思蜀】限制其出牌阶段。" << endl;
-useDelayJudge(current, lt, CARD_LEBUSISHU);
-continue;
-}
-}
-if (bt != NULL && bt->judgeArea.empty() && current->findCard(CARD_BINGLIANGCUNDUAN) != -1
-&& trickTargetInRange(current, bt, CARD_BINGLIANGCUNDUAN)) {
-if (btGuicai) {
-cout << "AI 应对【鬼才】：" << bt->name << " 有手牌可以改判，【兵粮寸断】很可能被改成梅花失效，暂不贴。" << endl;
-} else {
-cout << "AI 决策(控场)：对 " << bt->name << " 贴【兵粮寸断】，断掉其下回合 2 张摸牌。" << endl;
-useDelayJudge(current, bt, CARD_BINGLIANGCUNDUAN);
-continue;
-}
-}
-// 【大乔·国色】没有真【乐不思蜀】时，把一张方块手牌当【乐不思蜀】使用（跳过【桃】【闪】【无懈】等保命牌）
-if (current->general != NULL && current->general->hasGuose()
-&& current->findCard(CARD_LEBUSISHU) == -1 && lt != NULL
-&& lt->judgeArea.empty() && lt->totalCards() > 0) {
-if (ltGuicai) {
-cout << "AI 应对【鬼才】：" << lt->name << " 有手牌可以改判，【国色】转化的【乐不思蜀】同样难生效，暂不使用。" << endl;
-} else {
-int gi = aiPickGuoseCard(current, opponent, false);
-if (gi != -1) {
-Card gc;
-ownCardAt(current, gi, gc);
-cout << "AI 决策(国色)：将方块牌" << cardLabel(gc)
-<< (gi >= (int)current->handCards.size() ? "（装备区）" : "")
-<< " 当【乐不思蜀】对 " << lt->name << " 使用。" << endl;
-useGuoseAsLebu(current, lt, gi);
-continue;
-}
-}
-}
-}
-// 优先级4：收益更高的先手——【顺手牵羊】直接抢牌，削弱对手防御
-{
-Player* st = aiPickTarget(current, CARD_SHUNSHOU); // 1v1 同样走 legalTargets（陆逊【谦逊】会被自动过滤）
-if (st != NULL && aiWorthDisrupting(st, true, current) && current->findCard(CARD_SHUNSHOU) != -1
-&& trickTargetInRange(current, st, CARD_SHUNSHOU)) {
-cout << "AI 决策(削弱)：用【顺手牵羊】抢 " << st->name << " 的牌，优先拿走关键装备。" << endl;
-useShunshou(current, st);
-continue;
-}
-}
-// 优先级4b：削弱——【过河拆桥】先拆对手手牌/装备；2v2 若队友判定区有乐/兵/闪电，优先帮队友拆掉
-{
-Player* gt = isMultiPlayerMode() ? aiPickDisruptTarget(current, false) : aiPickTarget(current, CARD_GUOHECHAIQIAO);
-if (gt != NULL && aiWorthDisrupting(gt, false, current)) {
-bool allyJudge = aiIsAlly(current, gt);
-if (allyJudge) {
-// 友方判定区有乐/兵/闪电：有真实的【过河拆桥】先用它；没有则留给下面的【奇袭】处理
-if (current->findCard(CARD_GUOHECHAIQIAO) != -1) {
-cout << "AI 决策(解控)：友方 " << gt->name << " 判定区有延时锦囊，用【过河拆桥】帮其拆除。" << endl;
-useGuohe(current, gt);
-continue;
-}
-} else if (current->findCard(CARD_GUOHECHAIQIAO) != -1) {
-cout << "AI 决策(削弱)：先【过河拆桥】拆 " << gt->name << " 的牌，优先拆掉关键装备。" << endl;
-useGuohe(current, gt);
-continue;
-}
-}
-}
-// 优先级4b'：【甘宁·奇袭】——挑一张黑色手牌当【过河拆桥】（AI 加强：保命牌不动，死杀/多余杀/无配合酒优先；
-// 2v2 优先帮队友拆掉判定区的【乐不思蜀】/【兵粮寸断】/【闪电】）
-if (current->general != NULL && current->general->isQixi()) {
-Player* qt = isMultiPlayerMode() ? aiPickDisruptTarget(current, false) : aiPickTarget(current, CARD_GUOHECHAIQIAO);
-if (qt != NULL && aiWorthDisrupting(qt, false, current)) {
-bool allyJudge = aiIsAlly(current, qt);
-int qi = aiPickQixiCard(current, opponent, allyJudge);
-if (qi != -1) {
-Card qc;
-ownCardAt(current, qi, qc);
-cout << "AI 决策(奇袭)：将黑色牌" << cardLabel(qc)
-<< (qi >= (int)current->handCards.size() ? "（装备区）" : "")
-<< " 当【过河拆桥】对 " << (allyJudge ? "友方 " : "") << qt->name << " 使用。" << endl;
-useQixiAsGuohe(current, qt, qi);
-continue;
-}
-}
-}
-// 全局记牌估算：对手握有【闪】/【杀】的概率（考虑对手总过牌量、当前手牌数、累计使用牌数及全局已明牌）
-int pShan = estimateDodgeVs(current, opponent); // 【无双】时按“至少两张【闪】”估算
-int pSha = estimateResponse(current, opponent, CARD_SHA);
-if (shaResponseNeed(current) > 1) {
-cout << "AI 应对【无双】：对手需两张【闪】才能抵消，估算其握有两张【闪】概率 " << pShan << "%。" << endl;
-}
-if (kongchengBlocks(opponent)) {
-cout << "AI 应对【空城】：" << opponent->name
-<< " 没有手牌，不能成为【杀】/【决斗】的目标，跳过相关进攻。" << endl;
-}
-// 应对【八卦阵】：把防具判定带来的额外闪避率计入
-if (opponent->armorType() == CARD_BAGUA_ZHEN) {
-int adjusted = dodgeRateWithArmor(opponent, pShan);
-cout << "AI 应对【八卦阵】：对手实际闪避率由 " << pShan << "% 上调为 " << adjusted << "%。" << endl;
-pShan = adjusted;
-}
-// 【AI 适配·鬼才】对手（司马懿）有手牌时可以把【八卦阵】判定改成红色，八卦阵几乎必定生效
-if (opponent->armorType() == CARD_BAGUA_ZHEN && opponent->general != NULL
-&& opponent->general->isGuicai() && !opponent->handCards.empty()) {
-cout << "AI 应对【鬼才】：" << opponent->name << " 有手牌可改判，【八卦阵】几乎必定生效，闪避率按 95% 估算。" << endl;
-pShan = max(pShan, 95);
-}
-// 【AI 适配·裸衣】对手许褚本回合已发动【裸衣】：其【杀】/【决斗】伤害+1，更该留【闪】并谨慎决斗
-if (opponent->general != NULL && opponent->general->isLuoyi() && opponent->luoyiActive) {
-cout << "AI 应对【裸衣】：" << opponent->name << " 已发动【裸衣】，本回合其【杀】/【决斗】伤害+1，优先保住【闪】。" << endl;
-}
-// 【AI 适配·流离】对手大乔成为【杀】目标时可弃牌转移给其攻击范围内的另一名角色
-if (opponent->general != NULL && opponent->general->hasLiuli()) {
-bool canLiuli = false;
-for (size_t k = 0; k < seatOrder.size(); ++k) {
-Player* q = seatOrder[k];
-if (q != NULL && !q->isDead && q != opponent && q != current && inShaRange(opponent, q)) { canLiuli = true; break; }
-}
-if (canLiuli && opponent->totalCards() > 0) {
-cout << "AI 应对【流离】：" << opponent->name << " 有牌可弃，且攻击范围内有其他角色可接刀，【杀】可能被转移。" << endl;
-}
-}
-// 【AI 应对·第五批武将】对手技能风险提示（与牌局实际相关的才打印）
-if (opponent->general != NULL) {
-if (opponent->general->isRende()) {
-cout << "AI 应对【仁德】：对手可把牌交给其他角色并回复体力，优先压制其手牌与血线。" << endl;
-}
-if (opponent->general->hasJizhi()) {
-cout << "AI 应对【集智】：对手使用锦囊会摸一张牌，锦囊尽量用【无懈可击】抵消。" << endl;
-}
-if (opponent->general->hasXiaoji() && opponent->totalCards() > 0) {
-cout << "AI 应对【枭姬】：对手失去装备区的牌会摸两张，拆/牵她时避开装备、优先拆手牌。" << endl;
-}
-if (opponent->general->isKeji() && !opponent->usedShaThisTurn) {
-cout << "AI 应对【克己】：对手本回合未出【杀】会跳过弃牌阶段囤牌，尽早拆牌/压血。" << endl;
-}
-if (opponent->general->isJijiu() && currentTurnPlayer != opponent && opponent->general != NULL) {
-bool hasRed = false;
-for (size_t k = 0; k < opponent->handCards.size(); ++k) if (opponent->handCards[k].red) { hasRed = true; break; }
-if (hasRed) cout << "AI 应对【急救】：对手回合外红色手牌可当【桃】，残血时不要低估其自救/救同伴的能力。" << endl;
-}
-if (opponent->general->isLijian() && !opponent->lijianUsed) {
-cout << "AI 应对【离间】：对手可弃牌令两名男性角色决斗，男性角色注意保留【杀】。" << endl;
-}
-if (opponent->general->isFanjian() && !opponent->fanjianUsed && !opponent->handCards.empty()) {
-cout << "AI 应对【反间】：对手可令你选择花色并交给你一张手牌，花色不符将受 1 点伤害；按其手牌花色分布估算，优先选择其手中预期最多的花色（若其兼有多种花色则难以避免）。" << endl;
-}
-if (hasJijiangActive(opponent) && isMultiPlayerMode()) {
-cout << "AI 应对【激将】：对手为主公技持有者，可令同势力角色替其出【杀】，对同势力角色保留【闪】。" << endl;
-}
-if (hasHujiaActive(opponent)) {
-cout << "AI 应对【护驾】：对手可令同势力角色替其出【闪】，优先拆掉其手牌。" << endl;
-}
-if (hasJiuyuanActive(opponent)) {
-cout << "AI 应对【救援】：其他吴势力角色用【桃】救对手时额外回复1点体力，斩杀需多备一手伤害。" << endl;
-}
-}
-// 【AI 适配·刚烈】对手（夏侯惇）受伤后会判定反击（约 75% 生效）：估算攻击后自己够不够牌/血承受反制
-auto ganglieRisk = [&](Player* tgt, int spent) -> int {
-if (tgt == NULL || tgt->general == NULL || !tgt->general->isGanglie()) return 0;
-if (tgt->hp <= 1) return 0; // 残血可能直接击杀，不再顾忌（若被【桃】救回才触发，属少数情况）
-int after = (int)current->handCards.size() - spent;
-if (current->hp <= 1) return 95;
-if (current->hp == 2) return (after < 2) ? 95 : 55;
-if (after < 2) return 85;   // 手牌不足两张 → 刚烈生效只能硬吃 1 点伤害
-if (after == 2) return 40;  // 只能弃光手牌换免伤
-return 20;
+// ==================== 候选动作期望评分器结构（v1.3.0） ====================
+namespace {
+
+enum AiActionKind {
+    AI_ACT_NONE = 0,
+    AI_ACT_KUROU,         // 黄盖【苦肉】
+    AI_ACT_TAO,           // 【桃】回血
+    AI_ACT_WUZHONG,       // 【无中生有】
+    AI_ACT_ZHIHENG,       // 孙权【制衡】
+    AI_ACT_WUGU,          // 【五谷丰登】
+    AI_ACT_TAOYUAN,       // 【桃园结义】
+    AI_ACT_EQUIP,         // 装备（武器/防具/坐骑，arg1=handIdx）
+    AI_ACT_SHUNSHOU,      // 【顺手牵羊】
+    AI_ACT_GUOHE,         // 【过河拆桥】（arg1=1 表示解友方判定区）
+    AI_ACT_QIXI,          // 甘宁【奇袭】（arg1=ownCardIdx）
+    AI_ACT_LEBU,          // 【乐不思蜀】
+    AI_ACT_BINGLIANG,     // 【兵粮寸断】
+    AI_ACT_GUOSE,         // 大乔【国色】（arg1=ownCardIdx）
+    AI_ACT_TIESUO_CHAIN,  // 【铁索连环】横置目标
+    AI_ACT_TIESUO_RECAST, // 【铁索连环】重铸过牌
+    AI_ACT_JIEDAO,        // 【借刀杀人】
+    AI_ACT_NANMAN,        // 【南蛮入侵】（arg1=1 表示安全防弃触发）
+    AI_ACT_WANJIAN,       // 【万箭齐发】（arg1=1 表示安全防弃触发）
+    AI_ACT_HUOGONG,       // 【火攻】
+    AI_ACT_JIU_SHA,       // 【酒】+【杀】连招
+    AI_ACT_DUEL,          // 【决斗】
+    AI_ACT_SHA,           // 【杀】
+    AI_ACT_ZHANGBA,       // 【丈八蛇矛】
+    AI_ACT_CONVERT_SHA,   // 【武圣】/【龙胆】转化杀（arg1=ownCardIdx）
+    AI_ACT_RENDE,         // 刘备【仁德】
+    AI_ACT_JIEYIN,        // 孙尚香【结姻】
+    AI_ACT_QINGNANG,      // 华佗【青囊】
+    AI_ACT_LIJIAN,        // 貂蝉【离间】
+    AI_ACT_FANJIAN,       // 周瑜【反间】
+    AI_ACT_JIJIANG,       // 主公技【激将】
+    AI_ACT_SHANDIAN,      // 【闪电】（arg1=1 表示安全防弃触发）
+    AI_ACT_KONGCHENG      // 诸葛亮【空城】清手（arg1: 1=酒 2=乐 3=兵）
 };
-bool foeGanglie = (opponent->general != NULL && opponent->general->isGanglie());
-int glR1 = ganglieRisk(opponent, 1);
-int glR2 = ganglieRisk(opponent, 2);
-bool glNoSha = (glR1 >= 60);   // 风险过高：放弃非斩杀【杀】
-bool glNoDuel = (glR2 >= 55);
-if (foeGanglie) {
-cout << "AI 应对【刚烈】：" << opponent->name << " 受伤后会判定反击（约 75% 生效）；自己体力 " << current->hp
-<< "、手牌 " << current->handCards.size() << " 张，攻击风险评估 " << glR1
-<< (glNoSha ? "，手牌/体力不足以承受反制，放弃非斩杀【杀】。" : "，可以承受反制，正常进攻。") << endl;
-}
-// ==================== 调整后的进攻组合顺序 ====================
-// 核心思路：
-// 1) 【南蛮入侵】先于【决斗】：先逼对手交出一张【杀】或直接受伤，再决斗时对手杀更少；
-// 2) 【万箭齐发】先于【酒】/【杀】：先逼出【闪】，后续【杀】才更容易命中；
-// 3) 【决斗】先于普通【杀】：普通【杀】会消耗自己的【杀】，先决斗可把杀保留作决斗弹药；
-// 4) 【酒杀】直接连招：喝酒后立刻出杀，避免中间再用【杀】浪费加成。
-bool canUseShaNow = (current->weaponType() == CARD_ZHUGE_LIANNU || current->shaUsedCount < shaLimitFor(current));
-bool hasDuel = current->findCard(CARD_JU_DUEL) != -1;
 
-// 优先级4c：【南蛮入侵】——有决斗时作为连招先手，否则按记牌概率判断
-if (current->findCard(CARD_NANMANRUQIN) != -1) {
-bool useNm = false;
-if (isMultiPlayerMode()) {
-// 【多人 AI 优化】逐人估算“没【杀】的概率 × 收益权重”（队友受伤为负、敌方残血为正），正期望才放
-double aoeVal = teamAoeValue(current, CARD_NANMANRUQIN);
-useNm = (aoeVal >= 0.5) || (hasDuel && aoeVal >= -0.25);
-cout << "AI 多人评估：【南蛮入侵】期望收益 " << aoeVal
-<< (useNm ? "，决定使用。" : "，收益不足/可能误伤，暂不使用。") << endl;
-} else {
-useNm = opponent->armorType() != CARD_TENGJIA && (hasDuel || pSha <= 50) && glR1 < 70;
-}
-if (useNm) {
-if (hasDuel) {
-cout << "AI 连招：先放【南蛮入侵】逼对手交【杀】/受伤，为后续【决斗】消耗其【杀】。"
-<< "（估算有杀概率 " << pSha << "%）" << endl;
-} else if (opponent->armorType() == CARD_BAGUA_ZHEN) {
-cout << "AI 针对【八卦阵】：用【南蛮入侵】绕过【闪】的判定。"
-<< "（估算有杀概率 " << pSha << "%）" << endl;
-} else {
-cout << "AI 记牌：估算对手有杀概率 " << pSha << "%，放【南蛮入侵】。" << endl;
-}
-useNanman(current, opponent);
-continue;
-}
+struct AiCandidate {
+    AiActionKind kind = AI_ACT_NONE;
+    int score = 0;
+    int arg1 = 0;
+    Player* target = NULL;
+};
+
+inline void considerAction(AiCandidate& best, AiActionKind kind, int score, int arg1, Player* target) {
+    // 严格 >：同分按固定确定性顺序打破平局，保证跨平台/快照复现逐字节一致
+    if (score > best.score) {
+        best.kind = kind;
+        best.score = score;
+        best.arg1 = arg1;
+        best.target = target;
+    }
 }
 
-// 优先级4d：【万箭齐发】——有后续【杀】/丈八虚拟杀时先用它逼【闪】，再进入酒杀/杀
-bool shaInRange = inShaRange(current, opponent);
-bool followUpSha = canUseShaNow && shaInRange && aiHasEffectiveSha(current, opponent);
-bool followUpZhangba = canUseShaNow && shaInRange && current->weaponType() == CARD_ZHANGBA_MAO
-&& (int)current->handCards.size() >= 3; // 打出万箭后还留至少2张给丈八
-bool hasFollowUpAttack = followUpSha || followUpZhangba;
-if (current->findCard(CARD_WANJIANQIFA) != -1) {
-bool useWj = false;
-if (isMultiPlayerMode()) {
-double aoeVal = teamAoeValue(current, CARD_WANJIANQIFA);
-useWj = (aoeVal >= 0.5 && (hasFollowUpAttack || pShan < 60)) || (aoeVal >= 1.3);
-cout << "AI 多人评估：【万箭齐发】期望收益 " << aoeVal
-<< (useWj ? "，决定使用。" : "，收益不足/可能误伤，暂不使用。") << endl;
-} else {
-useWj = opponent->armorType() != CARD_TENGJIA && (hasFollowUpAttack || pShan < 50) && glR1 < 70;
-}
-if (useWj) {
-if (hasFollowUpAttack) {
-if (opponent->armorType() == CARD_BAGUA_ZHEN) {
-cout << "AI 连招：先用【万箭齐发】逼出对手手牌【闪】/试探【八卦阵】，再用后续攻击提高命中率。"
-<< "（当前估算闪避率 " << pShan << "%）" << endl;
-} else {
-cout << "AI 连招：先用【万箭齐发】逼出对手的【闪】，再接【酒杀】/【杀】提高命中率。"
-<< "（当前估算有闪概率 " << pShan << "%）" << endl;
-}
-} else {
-cout << "AI 记牌：估算对手有闪概率 " << pShan << "%，放【万箭齐发】。" << endl;
-}
-useWanjian(current, opponent);
-continue;
-}
-}
+} // namespace
 
-// 优先级5：【酒杀】——由 aiTryJiuSha 综合有效杀（实杀/丈八/转化杀）、白银狮子锁伤、明牌闪、斩杀线、
-// 方天多目标/铁索传导决策并执行连招（喝酒后立刻出杀，保证【酒】增伤用在本次【杀】上）
-if (aiTryJiuSha(current, opponent, pShan, glR2)) continue;
+// ==================== AI 核心出牌逻辑（v1.3.0 候选动作 EV 评分器） ====================
+void Game::aiPlayPhase(Player* current, Player* opponent) {
+    cout << "\n[AI 出牌阶段] " << current->name << " 思考中..." << endl;
+    if (isMultiPlayerMode()) {
+        opponent = aiPickPrimaryEnemy(current);
+        if (opponent == NULL) { cout << "  没有可攻击的角色，结束出牌阶段。" << endl; return; }
+        cout << "  AI 目标评估：本回合主要进攻 " << opponent->seat << "号位 " << opponent->name
+             << "（距离 " << distanceBetween(current, opponent)
+             << (inShaRange(current, opponent) ? "，可杀）" : "，暂不可及，改用锦囊/装备）") << endl;
+    }
+    if (current->general != NULL && current->general->shaLimit() > 1) {
+        cout << "  AI 技能【" << generalSkillText(current) << "】：本回合使用【杀】无次数限制。" << endl;
+    }
+    bool hintedJijiu = false;
+    int safetyLimit = 60; // 陆逊【连营】/ 孙尚香【枭姬】可能连续补牌
+    while (safetyLimit-- > 0) {
+        if (current->isDead) break;
+        if (isIdentityMode() && mode != NULL && mode->isGameOver(this)) break;
+        if (isMultiPlayerMode()) {
+            opponent = aiPickPrimaryEnemy(current);
+            if (opponent == NULL) break;
+        } else if (opponent == NULL || opponent->isDead) break;
 
-// 优先级6：【决斗】——放在普通【杀】之前，保留自己的【杀】作为决斗弹药
-{
-Player* dt = aiPickTarget(current, CARD_JU_DUEL);
-if (hasDuel && dt != NULL && !kongchengBlocks(dt) && glNoDuel) {
-cout << "AI 顾忌【刚烈】：自己体力/手牌不足以承受 " << dt->name << " 的反制，暂不发动【决斗】。" << endl;
-}
-if (hasDuel && dt != NULL && !kongchengBlocks(dt) && !glNoDuel
-&& aiShouldDuel(current, dt, estimateResponse(current, dt, CARD_SHA))) {
-cout << "AI 决策(决斗)：估算 " << dt->name << " 有杀概率 "
-<< estimateResponse(current, dt, CARD_SHA) << "% ，自己手牌有 "
-<< current->countCard(CARD_SHA) << " 张【杀】";
-if (dt->armorType() == CARD_BAGUA_ZHEN || dt->armorType() == CARD_RENWANG_DUN) {
-cout << "；决斗无视对方防具，优先用决斗绕过防御";
-}
-cout << "。" << endl;
-useDuel(current, dt);
-continue;
-}
-}
+        int handLimit = max(1, current->hp) + mode->handLimitBonus();
+        int yongsiPenalty = (current->general != NULL && current->general->isYongsi()) ? aliveFactionCount() : 0;
+        bool isOverflow = ((int)current->handCards.size() > handLimit + yongsiPenalty);
+        bool canUseShaNow = (current->weaponType() == CARD_ZHUGE_LIANNU || current->shaUsedCount < shaLimitFor(current));
+        bool shaInRange = inShaRange(current, opponent);
+        bool hasDuel = (current->findCard(CARD_JU_DUEL) != -1);
 
-// 优先级7：常规输出——【杀】（连弩不受次数限制；面对仁王盾只出红杀）
-if (canUseShaNow && shaInRange && !kongchengBlocks(opponent) && aiHasEffectiveSha(current, opponent) && !glNoSha) {
-if (opponent->armorType() == CARD_RENWANG_DUN) {
-cout << "AI 应对【仁王盾】：跳过黑色【杀】，只使用红色【杀】。" << endl;
-}
-useSha(current, opponent);
-continue;
-}
+        // 应对【古锭刀】：对手装古锭刀时保留最后一张手牌（陆逊【连营】失最后手牌即刻摸 1，不空手）
+        if (enemyHasWeapon(current, CARD_GUDING_DAO) && (int)current->handCards.size() <= 1
+            && !(current->general != NULL && current->general->hasLianying())) {
+            bool lethalSha = (opponent->hp <= 1) && aiHasEffectiveSha(current, opponent)
+                && shaInRange && canUseShaNow;
+            if (!lethalSha) {
+                cout << "AI 顾忌对手的【古锭刀】：保留最后一张手牌，避免空手被增伤。" << endl;
+                break;
+            }
+        }
 
-// 优先级7b：【丈八蛇矛】——无有效【杀】但有矛和两张手牌时两牌当杀（虚拟杀无色，无视仁王盾）
-if (current->weaponType() == CARD_ZHANGBA_MAO && current->shaUsedCount < shaLimitFor(current)
-&& shaInRange
-&& !kongchengBlocks(opponent)
-&& opponent->armorType() != CARD_TENGJIA
-&& glR2 < 60
-&& !aiHasEffectiveSha(current, opponent) && (int)current->handCards.size() >= 2) {
-cout << "AI 决策(丈八)：无有效【杀】，两牌当杀。" << endl;
-useZhangba(current, opponent);
-continue;
-}
-// 优先级7c：武将技能——把牌当【杀】使用（武圣：红色牌；龙胆：【闪】）
-if (current->general != NULL && !current->general->convertTag().empty()
-&& shaInRange
-&& !kongchengBlocks(opponent)
-&& !glNoSha
-&& !aiHasEffectiveSha(current, opponent)
-&& (current->weaponType() == CARD_ZHUGE_LIANNU || current->shaUsedCount < shaLimitFor(current))) {
-int ci = aiPickConvertShaIndex(current, opponent);
-if (ci == -1 && current->general->canConvertFromEquip()) {
-// 官方 FAQ：【武圣】也可用装备区里的红色牌当【杀】。AI 在手中没有可转化牌时考虑装备区，
-// 并校验“用掉的若是武器本身，则攻击范围按无武器计算”。
-int hs2 = (int)current->handCards.size();
-int bestVal = 100000;
-for (int r = hs2; r < ownCardCount(current); ++r) {
-Card c;
-if (!ownCardAt(current, r, c)) continue;
-if (c.type == CARD_SHA || !current->general->canActAsSha(c)) continue;
-Card v(CARD_SHA, c.suit, c.point, ELEM_NONE);
-bool usingW = (current->hasWeapon() && r == hs2);
-if (usingW && current->weaponType() == CARD_ZHUQUE && opponent->armorType() == CARD_TENGJIA) continue;
-if (!shaCardEffective(current, opponent, v)) continue;
-if (distanceBetween(current, opponent) > attackRangeIfUseOwnCard(current, r)) continue;
-int val = 45; // 装备区牌的保留价值折算
-if (val < bestVal) { bestVal = val; ci = r; }
-}
-}
-if (ci != -1) {
-Card convCard;
-ownCardAt(current, ci, convCard);
-cout << "AI 决策(" << current->general->convertTag() << ")：手中没有有效【杀】，把"
-<< cardLabel(convCard) << (ci >= (int)current->handCards.size() ? "（装备区）" : "") << " 当【杀】使用。" << endl;
-useShaWithCard(current, opponent, ci, current->general->convertTag());
-continue;
-}
-}
-// 优先级7d：第五批武将主动技能（每回合各尝试一次）
-// 刘备【仁德】/ 孙尚香【结姻】/ 华佗【青囊】/ 貂蝉【离间】/ 刘备主公技【激将】
-if (current->general != NULL) {
-if (current->general->isRende() && !(current->aiTriedMask & 1)) {
-current->aiTriedMask |= 1;
-if (useRendeSkill(current)) continue;
-}
-if (current->general->isJieyin() && !(current->aiTriedMask & 2)) {
-current->aiTriedMask |= 2;
-if (useJieyinSkill(current)) continue;
-}
-if (current->general->isQingnang() && !(current->aiTriedMask & 4)) {
-current->aiTriedMask |= 4;
-if (useQingnangSkill(current)) continue;
-}
-if (current->general->isLijian() && !(current->aiTriedMask & 8)) {
-current->aiTriedMask |= 8;
-if (useLijianSkill(current)) continue;
-}
-if (current->general->isFanjian() && !(current->aiTriedMask & 16)) {
-current->aiTriedMask |= 16;
-if (useFanjianSkill(current)) continue;
-}
-// 主公技【激将】：手里没有有效【杀】时向蜀势力同队队友借【杀】（主公为刘备，或袁术【伪帝】复制）
-if (hasJijiangActive(current) && !current->jijiangTried && canUseShaNow && shaInRange
-&& !kongchengBlocks(opponent) && !aiHasEffectiveSha(current, opponent)) {
-bool hasShuAlly = false;
-for (size_t k = 0; k < seatOrder.size(); ++k) {
-Player* q = seatOrder[k];
-if (q != NULL && !q->isDead && q != current && aiIsAlly(current, q) && q->general != NULL
-&& q->general->faction() == 2 && !q->handCards.empty()) { hasShuAlly = true; break; }
-}
-if (hasShuAlly) {
-cout << "AI 决策(激将)：手中没有有效【杀】，尝试发动主公技【激将】向同势力角色借【杀】。" << endl;
-if (useJijiang(current, opponent)) continue;
-} else {
-current->jijiangTried = true; // 没有同队蜀势力队友，本回合不再重复检查
-}
-}
-}
-// 优先级10：【闪电】——仅在自己握有【无懈可击】自保时才挂
-bool foeGuanxing = (opponent != NULL && opponent->general != NULL && opponent->general->hasGuanxing());
-bool foeGuicai = (opponent != NULL && opponent->general != NULL && opponent->general->isGuicai()
-&& !opponent->handCards.empty());
-if (foeGuanxing && !current->hasJudgeCard(CARD_SHANDIAN) && current->findCard(CARD_SHANDIAN) != -1) {
-cout << "AI 应对【观星】：对手可控制牌堆顶规避判定，不对其挂【闪电】。" << endl;
-} else if (foeGuicai && !current->hasJudgeCard(CARD_SHANDIAN) && current->findCard(CARD_SHANDIAN) != -1) {
-cout << "AI 应对【鬼才】：对手（司马懿）有手牌可把判定改成黑桃 2~9 反劈自己，不挂【闪电】。" << endl;
-} else if (!current->hasJudgeCard(CARD_SHANDIAN) && current->findCard(CARD_SHANDIAN) != -1
-&& current->findCard(CARD_WUXIE) != -1) {
-cout << "AI 决策(闪电)：手握【无懈可击】自保，挂【闪电】博弈。" << endl;
-useDelayJudge(current, opponent, CARD_SHANDIAN);
-continue;
-}
-// 兜底(防弃)：手牌溢出时，把时机欠佳的牌打出去，好过白白弃掉（袁术按庸肆额外弃牌后的实际保留上限判断）
-if ((int)current->handCards.size() > handLimit + yongsiPenalty) {
-// 与常规顺序一致：有南蛮先放南蛮，再考虑决斗
-if (current->findCard(CARD_NANMANRUQIN) != -1 && opponent->armorType() != CARD_TENGJIA) {
-cout << "AI 决策(防弃)：手牌溢出，强行【南蛮入侵】避免被弃。" << endl;
-useNanman(current, opponent);
-continue;
-}
-if (current->findCard(CARD_JU_DUEL) != -1 && !kongchengBlocks(opponent)) {
-cout << "AI 决策(防弃)：手牌溢出，强行【决斗】避免被弃。" << endl;
-useDuel(current, opponent);
-continue;
-}
-if (current->findCard(CARD_SHANDIAN) != -1 && !current->hasJudgeCard(CARD_SHANDIAN) && !foeGuicai) {
-cout << "AI 决策(防弃)：手牌溢出，挂【闪电】避免被弃。" << endl;
-useDelayJudge(current, opponent, CARD_SHANDIAN);
-continue;
-}
-if (aiWorthDisrupting(opponent, true, current) && current->findCard(CARD_SHUNSHOU) != -1
-&& trickTargetInRange(current, opponent, CARD_SHUNSHOU)) {
-cout << "AI 决策(防弃)：手牌溢出，强行【顺手牵羊】避免被弃。" << endl;
-useShunshou(current, opponent);
-continue;
-}
-if (current->findCard(CARD_WANJIANQIFA) != -1 && opponent->armorType() != CARD_TENGJIA) {
-cout << "AI 决策(防弃)：手牌溢出，强行【万箭齐发】避免被弃。" << endl;
-useWanjian(current, opponent);
-continue;
-}
-}
-// 优先级11：【孙权·制衡】——没有值得出的牌时，把低价值 / 多余的牌换掉（每回合限一次，由 aiPickZhihengCards 挑选）
-if (current->general != NULL && current->general->isZhiheng() && !current->zhihengUsed) {
-if (useZhihengSkill(current)) continue; // 摸到新牌后回到循环继续判断
-}
-// 优先级12：诸葛亮【空城】——把手牌尽量打光，让回合结束时处于无手牌状态（免疫【杀】/【决斗】）
-if (current->general != NULL && current->general->hasKongcheng() && !current->handCards.empty()
-&& opponent != NULL && !opponent->isDead
-&& !(current->hp < current->maxHp && current->findCard(CARD_TAO) != -1)
-&& current->findCard(CARD_WUXIE) == -1) {
-bool did = false;
-if (!current->hasUsedJiu && current->findCard(CARD_JIU) != -1) {
-cout << "AI 决策(空城)：用掉手中的【酒】，尽量清空手牌以进入【空城】。" << endl;
-useJiu(current);
-did = true;
-} else if (current->findCard(CARD_LEBUSISHU) != -1 && !opponent->hasJudgeCard(CARD_LEBUSISHU)) {
-cout << "AI 决策(空城)：把手中的【乐不思蜀】贴给 " << opponent->name << "，清空手牌进入【空城】。" << endl;
-useDelayJudge(current, opponent, CARD_LEBUSISHU);
-did = true;
-} else if (current->findCard(CARD_BINGLIANGCUNDUAN) != -1 && !opponent->hasJudgeCard(CARD_BINGLIANGCUNDUAN)
-&& trickTargetInRange(current, opponent, CARD_BINGLIANGCUNDUAN)) {
-cout << "AI 决策(空城)：把手中的【兵粮寸断】贴给 " << opponent->name << "，清空手牌进入【空城】。" << endl;
-useDelayJudge(current, opponent, CARD_BINGLIANGCUNDUAN);
-did = true;
-}
-if (did) continue;
-}
-break; // 没有值得出的牌，结束出牌阶段
-}
-cout << "AI 评估：出牌阶段结束。" << endl;
+        // 全局记牌与对手技能风险评估（严格公开信息，零隐藏手牌透视）
+        int pShan = estimateDodgeVs(current, opponent);
+        int pSha = estimateResponse(current, opponent, CARD_SHA);
+        if (opponent->armorType() == CARD_BAGUA_ZHEN) pShan = dodgeRateWithArmor(opponent, pShan);
+        if (opponent->armorType() == CARD_BAGUA_ZHEN && opponent->general != NULL
+            && opponent->general->isGuicai() && !opponent->handCards.empty()) {
+            pShan = max(pShan, 95);
+        }
+        // 华佗【急救】纯公开信息概率提示（严禁读取 opponent->handCards 牌面）
+        if (!hintedJijiu && opponent->general != NULL && opponent->general->isJijiu() && currentTurnPlayer != opponent) {
+            int pRed = estimateRedCardProb(current, opponent);
+            if (pRed >= 50) {
+                cout << "AI 应对【急救】：对手回合外红色牌可当【桃】（公开信息估算持有红牌概率 "
+                     << pRed << "%），残血时不要低估其自救/救援能力。" << endl;
+                hintedJijiu = true;
+            }
+        }
+        auto ganglieRisk = [&](Player* tgt, int spent) -> int {
+            if (tgt == NULL || tgt->general == NULL || !tgt->general->isGanglie()) return 0;
+            if (tgt->hp <= 1) return 0;
+            int after = (int)current->handCards.size() - spent;
+            if (current->hp <= 1) return 95;
+            if (current->hp == 2) return (after < 2) ? 95 : 55;
+            if (after < 2) return 85;
+            if (after == 2) return 40;
+            return 20;
+        };
+        int glR1 = ganglieRisk(opponent, 1);
+        int glR2 = ganglieRisk(opponent, 2);
+        bool glNoSha = (glR1 >= 60);
+        bool glNoDuel = (glR2 >= 55);
+        bool foeGuanxing = (opponent->general != NULL && opponent->general->hasGuanxing());
+        bool foeGuicai = (opponent->general != NULL && opponent->general->isGuicai() && !opponent->handCards.empty());
+
+        AiCandidate best;
+
+        // ==================== 1. 危急生存 / 过牌 / 换牌先手 ====================
+        // (1a) 【桃】回血：危急（hp<=2）高优先；健康缺血（hp>=3）让位于更低成本回血（白银狮子/青囊/结姻/桃园），
+        // 且多人局场上存在濒危公开友方（hp<=1）且手牌未溢出时保留 1 张【桃】留作回合外救人。
+        if (current->hp < current->maxHp && current->findCard(CARD_TAO) != -1) {
+            if (current->hp <= 1) {
+                considerAction(best, AI_ACT_TAO, 135, 0, current);
+            } else if (current->hp == 2) {
+                considerAction(best, AI_ACT_TAO, 108, 0, current);
+            } else {
+                bool holdForAlly = false;
+                if (isMultiPlayerMode() && !isOverflow && current->countCard(CARD_TAO) <= 1) {
+                    for (size_t k = 0; k < seatOrder.size(); ++k) {
+                        Player* q = seatOrder[k];
+                        if (q != NULL && !q->isDead && q != current && aiIsAlly(current, q) && q->hp <= 1) {
+                            holdForAlly = true;
+                            break;
+                        }
+                    }
+                }
+                if (!holdForAlly) {
+                    considerAction(best, AI_ACT_TAO, isOverflow ? 86 : 62, 0, current);
+                }
+            }
+        }
+        // (1b) 黄盖【苦肉】安全过牌
+        if (current->general != NULL && current->general->isKurou() && aiShouldKurou(current, opponent)) {
+            int kScore = (current->hp >= 3) ? 122 : ((current->hp == 2) ? 114 : 106);
+            considerAction(best, AI_ACT_KUROU, kScore, 0, current);
+        }
+        // (1c) 【无中生有】先手过牌（高于普通装武器，避免先装弱武器再摸到强武器白浪费）
+        if (current->findCard(CARD_WUZHONGSHENGYOU) != -1) {
+            considerAction(best, AI_ACT_WUZHONG, 112, 0, current);
+        }
+        // (1d) 孙权【制衡】前置换牌（把废牌/多余杀/受伤白银狮子一起制衡过牌后再打新牌）
+        if (current->general != NULL && current->general->isZhiheng() && !current->zhihengUsed) {
+            vector<int> zPicks = aiPickZhihengCards(current, opponent);
+            if (!zPicks.empty()) {
+                bool swapBaiyin = (current->hp < current->maxHp && current->armorType() == CARD_BAIYIN_SHI);
+                int zScore = 99 + min(8, (int)zPicks.size() * 2) + (swapBaiyin ? 4 : 0);
+                considerAction(best, AI_ACT_ZHIHENG, zScore, (int)zPicks.size(), current);
+            }
+        }
+        // (1e) 【五谷丰登】多人局评估阵营收益（敌众我寡不白送牌）
+        if (current->findCard(CARD_WUGU) != -1) {
+            int wScore = aiWuguScore(current, isOverflow);
+            if (wScore > 0) considerAction(best, AI_ACT_WUGU, wScore, 0, opponent);
+        }
+        // (1f) 【桃园结义】低成本群体回血（健康缺血时高于直接吃桃）
+        {
+            bool taoyuanOK = isMultiPlayerMode()
+                ? teamTaoyuanGood(current)
+                : (current->hp < current->maxHp && (opponent->hp >= opponent->maxHp || current->hp <= opponent->hp));
+            if (current->findCard(CARD_TAOYUAN) != -1 && taoyuanOK) {
+                considerAction(best, AI_ACT_TAOYUAN, (current->hp <= 2) ? 104 : 88, 0, opponent);
+            }
+        }
+
+        // ==================== 2. 破防拆顺与解救友方判定区 ====================
+        // (2a) 【顺手牵羊】先手抢牌破防
+        if (current->findCard(CARD_SHUNSHOU) != -1) {
+            Player* st = aiPickTarget(current, CARD_SHUNSHOU);
+            if (st != NULL && aiWorthDisrupting(st, true, current) && trickTargetInRange(current, st, CARD_SHUNSHOU)) {
+                bool keyBreak = (st->armorType() == CARD_RENWANG_DUN || st->armorType() == CARD_BAGUA_ZHEN
+                    || st->armorType() == CARD_TENGJIA || st->weaponType() == CARD_ZHUGE_LIANNU || st->hasDefMount());
+                int sc = 96 + (keyBreak ? 8 : 0) + ((st->hp <= 1 || st->handCards.size() <= 1) ? 3 : 0);
+                considerAction(best, AI_ACT_SHUNSHOU, sc, 0, st);
+            }
+        }
+        // (2b) 【过河拆桥】解救友方判定区（极高分）或破除对手防具/+1马/连弩
+        if (current->findCard(CARD_GUOHECHAIQIAO) != -1) {
+            Player* gt = isMultiPlayerMode() ? aiPickDisruptTarget(current, false) : aiPickTarget(current, CARD_GUOHECHAIQIAO);
+            if (gt != NULL && aiWorthDisrupting(gt, false, current)) {
+                if (aiIsAlly(current, gt)) {
+                    int sc = gt->hasJudgeCard(CARD_LEBUSISHU) ? 125
+                           : (gt->hasJudgeCard(CARD_BINGLIANGCUNDUAN) ? 118 : 112);
+                    considerAction(best, AI_ACT_GUOHE, sc, 1, gt);
+                } else {
+                    bool keyBreak = (gt->armorType() == CARD_RENWANG_DUN || gt->armorType() == CARD_BAGUA_ZHEN
+                        || gt->armorType() == CARD_TENGJIA || gt->weaponType() == CARD_ZHUGE_LIANNU || gt->hasDefMount());
+                    considerAction(best, AI_ACT_GUOHE, 92 + (keyBreak ? 8 : 0), 0, gt);
+                }
+            }
+        }
+        // (2c) 甘宁【奇袭】黑牌当过河拆桥
+        if (current->general != NULL && current->general->isQixi()) {
+            Player* qt = isMultiPlayerMode() ? aiPickDisruptTarget(current, false) : aiPickTarget(current, CARD_GUOHECHAIQIAO);
+            if (qt != NULL && aiWorthDisrupting(qt, false, current)) {
+                bool allyJudge = aiIsAlly(current, qt);
+                int qi = aiPickQixiCard(current, opponent, allyJudge);
+                if (qi != -1) {
+                    if (allyJudge) {
+                        int sc = qt->hasJudgeCard(CARD_LEBUSISHU) ? 120
+                               : (qt->hasJudgeCard(CARD_BINGLIANGCUNDUAN) ? 114 : 108);
+                        considerAction(best, AI_ACT_QIXI, sc, qi, qt);
+                    } else {
+                        bool keyBreak = (qt->armorType() == CARD_RENWANG_DUN || qt->armorType() == CARD_BAGUA_ZHEN
+                            || qt->armorType() == CARD_TENGJIA || qt->weaponType() == CARD_ZHUGE_LIANNU || qt->hasDefMount());
+                        considerAction(best, AI_ACT_QIXI, 88 + (keyBreak ? 7 : 0), qi, qt);
+                    }
+                }
+            }
+        }
+
+        // ==================== 3. 装备联动（白银狮子/枭姬/连营/连弩保护/突袭） ====================
+        {
+            int curWScore = current->hasWeapon() ? weaponScoreVsEnemies(current, (CardType)current->weaponType()) : 0;
+            int curAScore = current->hasArmor() ? armorScoreVsEnemies(current, (CardType)current->armorType()) : 0;
+            int usableShaCount = current->countCard(CARD_SHA);
+            if (current->general != NULL) usableShaCount += (int)collectConvertSha(current).size();
+            bool liannuCanHit = false;
+            if (isMultiPlayerMode()) {
+                vector<Player*> foes = enemiesOf(current);
+                for (size_t k = 0; k < foes.size(); ++k) {
+                    if (foes[k] != NULL && !foes[k]->isDead && inShaRange(current, foes[k]) && !kongchengBlocks(foes[k])) {
+                        liannuCanHit = true; break;
+                    }
+                }
+            } else {
+                liannuCanHit = (!opponent->isDead && shaInRange);
+            }
+            bool protectLiannu = (current->weaponType() == CARD_ZHUGE_LIANNU && usableShaCount >= 2 && liannuCanHit);
+            if (protectLiannu) curWScore += 70;
+            bool hasXiaoji = (current->general != NULL && current->general->hasXiaoji());
+            bool lianyingSingleEquip = (current->general != NULL && current->general->hasLianying()
+                && current->handCards.size() == 1
+                && (isWeaponCard(current->handCards[0].type) || isArmorCard(current->handCards[0].type) || isMountCard(current->handCards[0].type)));
+            int tuxiBonus = aiEnemyHasTuxi(current) ? 15 : 0;
+            int bestEqIdx = -1, bestEqEv = 0, bestEqGain = 0;
+            for (size_t i = 0; i < current->handCards.size(); ++i) {
+                CardType t = current->handCards[i].type;
+                int gain = 0, ev = 0;
+                if (isWeaponCard(t)) {
+                    int s = weaponScoreVsEnemies(current, t) + tuxiBonus;
+                    if (hasXiaoji && current->hasWeapon() && !protectLiannu) s += 24;
+                    if (lianyingSingleEquip) s += 25;
+                    if (s <= curWScore) continue;
+                    gain = s - curWScore;
+                    ev = 76 + min(14, gain / 5);
+                    if (hasXiaoji && current->hasWeapon() && !protectLiannu) ev = max(ev, 102);
+                    if (lianyingSingleEquip) ev = max(ev, 98);
+                    if (canUseShaNow && !shaInRange && current->countCard(CARD_SHA) > 0
+                        && distanceBetween(current, opponent) <= weaponRangeOf(t)) ev = max(ev, 91);
+                    if (t == CARD_ZHUGE_LIANNU && usableShaCount >= 2) ev = max(ev, 91);
+                    if ((t == CARD_QINGGANG && opponent->hasArmor()) || (t == CARD_ZHUQUE && opponent->armorType() == CARD_TENGJIA)) ev = max(ev, 90);
+                } else if (isArmorCard(t)) {
+                    int s = armorScoreVsEnemies(current, t) + tuxiBonus;
+                    bool swapBaiyinHeal = (current->armorType() == CARD_BAIYIN_SHI && current->hp < current->maxHp);
+                    if (swapBaiyinHeal) s += (current->hp <= 1) ? 55 : ((current->hp <= 2) ? 38 : 26);
+                    bool xiaojiArmor = (hasXiaoji && current->hasArmor() && !(current->hp <= 1 && current->armorType() != CARD_BAIYIN_SHI));
+                    if (xiaojiArmor) s += 24;
+                    if (lianyingSingleEquip) s += 25;
+                    if (s <= curAScore) continue;
+                    gain = s - curAScore;
+                    ev = 78 + min(12, gain / 5);
+                    if (swapBaiyinHeal) ev = (current->hp <= 1) ? 138 : ((current->hp <= 2) ? 110 : 98);
+                    else if (xiaojiArmor) ev = max(ev, 102);
+                    if (lianyingSingleEquip) ev = max(ev, 98);
+                } else if (isMountCard(t)) {
+                    int s = mountScoreVsEnemies(current, t) + tuxiBonus;
+                    bool empty = isOffMountCard(t) ? !current->hasOffMount() : !current->hasDefMount();
+                    int curMScore = 0;
+                    if (!empty) {
+                        CardType curMt = isOffMountCard(t) ? (CardType)current->offMountType() : (CardType)current->defMountType();
+                        curMScore = mountScoreVsEnemies(current, curMt) + tuxiBonus;
+                    }
+                    if (hasXiaoji && !empty) s += 24;
+                    if (lianyingSingleEquip) s += 25;
+                    if (s <= curMScore) continue;
+                    gain = s - curMScore;
+                    ev = 77 + min(12, gain / 5);
+                    if (hasXiaoji && !empty) ev = max(ev, 102);
+                    if (lianyingSingleEquip) ev = max(ev, 98);
+                } else {
+                    continue;
+                }
+                if (ev > bestEqEv || (ev == bestEqEv && gain > bestEqGain)) {
+                    bestEqEv = ev; bestEqGain = gain; bestEqIdx = (int)i;
+                }
+            }
+            if (bestEqIdx >= 0) considerAction(best, AI_ACT_EQUIP, bestEqEv, bestEqIdx, current);
+        }
+
+        // ==================== 4. 控场、铁索连环与借刀杀人 ====================
+        // (4a) 【铁索连环】：有属性源且有未横置目标时先横置（88 > 火攻/属性杀），否则提前重铸过牌（94）
+        if (current->findCard(CARD_TIESUO) != -1) {
+            bool hasElemSource = (current->findCard(CARD_HUOGONG) != -1);
+            for (size_t i = 0; i < current->handCards.size(); ++i) {
+                if (current->handCards[i].type == CARD_SHA && current->handCards[i].attr != ELEM_NONE) hasElemSource = true;
+            }
+            if (current->weaponType() == CARD_ZHUQUE && current->findCard(CARD_SHA) != -1) hasElemSource = true;
+            bool canChain = false;
+            if (hasElemSource) {
+                if (isMultiPlayerMode()) {
+                    Player* tt = aiPickTarget(current, CARD_TIESUO);
+                    canChain = (tt != NULL && !tt->chained);
+                } else {
+                    canChain = !opponent->chained;
+                }
+            }
+            if (canChain) considerAction(best, AI_ACT_TIESUO_CHAIN, 88, 1, opponent);
+            else considerAction(best, AI_ACT_TIESUO_RECAST, 94, 4, opponent);
+        }
+        // (4b) 延时锦囊【乐不思蜀】/【兵粮寸断】与大乔【国色】（对齐官方规则：按 !hasJudgeCard 允许叠加）
+        {
+            Player* lt = aiPickTarget(current, CARD_LEBUSISHU);
+            Player* bt = aiPickTarget(current, CARD_BINGLIANGCUNDUAN);
+            bool ltGuicai = (lt != NULL && lt->general != NULL && lt->general->isGuicai() && !lt->handCards.empty());
+            bool btGuicai = (bt != NULL && bt->general != NULL && bt->general->isGuicai() && !bt->handCards.empty());
+            if (lt != NULL && !lt->hasJudgeCard(CARD_LEBUSISHU) && !ltGuicai
+                && current->findCard(CARD_LEBUSISHU) != -1
+                && (lt->handCards.size() >= 1 || lt->totalCards() >= 1 || lt->hp <= 2)) {
+                int sc = 89 + ((lt->weaponType() == CARD_ZHUGE_LIANNU
+                    || (lt->general != NULL && lt->general->shaLimit() > 1)
+                    || lt->handCards.size() >= 3) ? 5 : 0);
+                considerAction(best, AI_ACT_LEBU, sc, 0, lt);
+            }
+            if (bt != NULL && !bt->hasJudgeCard(CARD_BINGLIANGCUNDUAN) && !btGuicai
+                && current->findCard(CARD_BINGLIANGCUNDUAN) != -1
+                && trickTargetInRange(current, bt, CARD_BINGLIANGCUNDUAN)) {
+                int sc = 87 + (bt->handCards.size() <= 2 ? 3 : 0);
+                considerAction(best, AI_ACT_BINGLIANG, sc, 0, bt);
+            }
+            if (current->general != NULL && current->general->hasGuose()
+                && current->findCard(CARD_LEBUSISHU) == -1
+                && lt != NULL && !lt->hasJudgeCard(CARD_LEBUSISHU) && !ltGuicai && lt->totalCards() > 0) {
+                int gi = aiPickGuoseCard(current, opponent, false);
+                if (gi != -1) considerAction(best, AI_ACT_GUOSE, 86, gi, lt);
+            }
+        }
+        // (4c) 【借刀杀人】
+        if (current->findCard(CARD_JIEDAO) != -1) {
+            Player* victim = isMultiPlayerMode() ? aiPickJiedaoVictim(current)
+                : ((opponent->hasWeapon() && inShaRange(opponent, current)) ? opponent : NULL);
+            if (victim != NULL) considerAction(best, AI_ACT_JIEDAO, 85, 0, victim);
+        }
+
+        // ==================== 5. 伤害连招顺序（南蛮 > 决斗，万箭 > 酒杀 > 杀） ====================
+        // (5a) 【南蛮入侵】（常规正期望 + 安全溢出防弃校验 teamAoeValue >= 0.0）
+        if (current->findCard(CARD_NANMANRUQIN) != -1) {
+            bool useNm = false;
+            bool safeOverflow = false;
+            if (isMultiPlayerMode()) {
+                double aoeVal = teamAoeValue(current, CARD_NANMANRUQIN);
+                useNm = (aoeVal >= 0.5) || (hasDuel && aoeVal >= -0.25);
+                safeOverflow = (isOverflow && aoeVal >= 0.0);
+            } else {
+                useNm = (opponent->armorType() != CARD_TENGJIA) && (hasDuel || pSha <= 50) && glR1 < 70;
+                safeOverflow = isOverflow && (opponent->armorType() != CARD_TENGJIA) && glR1 < 70;
+            }
+            if (useNm) considerAction(best, AI_ACT_NANMAN, hasDuel ? 86 : 83, 0, opponent);
+            else if (safeOverflow) considerAction(best, AI_ACT_NANMAN, 38, 1, opponent);
+        }
+        // (5b) 【万箭齐发】（先逼闪再接酒杀/杀 + 安全溢出防弃校验 teamAoeValue >= 0.0）
+        {
+            bool followUpSha = canUseShaNow && shaInRange && aiHasEffectiveSha(current, opponent);
+            bool followUpZhangba = canUseShaNow && shaInRange && current->weaponType() == CARD_ZHANGBA_MAO
+                && (int)current->handCards.size() >= 3;
+            bool hasFollowUpAttack = followUpSha || followUpZhangba;
+            if (current->findCard(CARD_WANJIANQIFA) != -1) {
+                bool useWj = false;
+                bool safeOverflow = false;
+                if (isMultiPlayerMode()) {
+                    double aoeVal = teamAoeValue(current, CARD_WANJIANQIFA);
+                    useWj = (aoeVal >= 0.5 && (hasFollowUpAttack || pShan < 60)) || (aoeVal >= 1.3);
+                    safeOverflow = (isOverflow && aoeVal >= 0.0);
+                } else {
+                    useWj = (opponent->armorType() != CARD_TENGJIA) && (hasFollowUpAttack || pShan < 50) && glR1 < 70;
+                    safeOverflow = isOverflow && (opponent->armorType() != CARD_TENGJIA) && glR1 < 70;
+                }
+                if (useWj) considerAction(best, AI_ACT_WANJIAN, hasFollowUpAttack ? 85 : 81, 0, opponent);
+                else if (safeOverflow) considerAction(best, AI_ACT_WANJIAN, 30, 1, opponent);
+            }
+        }
+        // (5c) 【火攻】（明牌必中/藤甲/铁索传导高优先；花色单一且无明牌依据则克制）
+        if (current->findCard(CARD_HUOGONG) != -1) {
+            Player* hg = aiPickTarget(current, CARD_HUOGONG);
+            if (hg != NULL && !hg->handCards.empty()) {
+                int matched = 0, poolTotal = 0;
+                int knownSuit = aiHuogongKnownSuit(current, hg);
+                int pHuo = estimateHuogong(current, hg, matched, poolTotal);
+                int huoThreshold = (hg->hp <= 1) ? 35 : 50;
+                bool ownSuit[4] = { false, false, false, false };
+                for (size_t k = 0; k < current->handCards.size(); ++k) {
+                    const Card& c = current->handCards[k];
+                    if (c.type == CARD_HUOGONG) continue;
+                    if (c.suit >= 0 && c.suit < 4 && cardKeepValue(current, c.type) < 60) ownSuit[c.suit] = true;
+                }
+                int ownSuitKinds = 0;
+                for (int su = 0; su < 4; ++su) if (ownSuit[su]) ++ownSuitKinds;
+                bool lethalFire = (hg->hp <= 1) || (hg->hp <= 2 && hg->armorType() == CARD_TENGJIA);
+                if (knownSuit != -1) {
+                    huoThreshold = 0;
+                } else {
+                    if (hg->armorType() == CARD_TENGJIA) huoThreshold = max(10, huoThreshold - 20);
+                    if (hg->chained) huoThreshold = max(10, huoThreshold - 10);
+                    if (ownSuitKinds <= 1 && !lethalFire) huoThreshold += 20;
+                }
+                if (pHuo >= huoThreshold) {
+                    int sc = 74 + (knownSuit != -1 ? 8 : 0)
+                           + (hg->armorType() == CARD_TENGJIA ? 4 : 0)
+                           + (hg->chained ? 2 : 0);
+                    considerAction(best, AI_ACT_HUOGONG, sc, 0, hg);
+                }
+            }
+        }
+        // (5d) 【酒杀】连招（高于普通杀与决斗，低于逼闪的万箭齐发）
+        {
+            int jiuBonus = 0;
+            if (aiCanJiuSha(current, opponent, pShan, glR2, &jiuBonus)) {
+                considerAction(best, AI_ACT_JIU_SHA, 78 + min(5, jiuBonus), 0, opponent);
+            }
+        }
+        // (5e) 【决斗】（先于普通杀以保留己方杀作弹药；溢出时同样严格校验 aiShouldDuel 与非自杀）
+        if (hasDuel) {
+            Player* dt = aiPickTarget(current, CARD_JU_DUEL);
+            if (dt != NULL && !kongchengBlocks(dt) && !glNoDuel) {
+                int dtSha = estimateResponse(current, dt, CARD_SHA);
+                bool noSuicide = !(current->hp <= 1 && current->countCard(CARD_SHA) == 0 && !dt->handCards.empty());
+                if (noSuicide && aiShouldDuel(current, dt, dtSha)) {
+                    considerAction(best, AI_ACT_DUEL, 73 + (dt->hp <= 1 ? 3 : 0), 0, dt);
+                }
+            }
+        }
+        // (5f) 常规【杀】 / 【丈八蛇矛】 / 【武圣】【龙胆】转化杀
+        if (canUseShaNow && shaInRange && !kongchengBlocks(opponent) && aiHasEffectiveSha(current, opponent) && !glNoSha) {
+            considerAction(best, AI_ACT_SHA, 68 + (opponent->hp <= 1 ? 3 : 0), 0, opponent);
+        }
+        if (current->weaponType() == CARD_ZHANGBA_MAO && current->shaUsedCount < shaLimitFor(current)
+            && shaInRange && !kongchengBlocks(opponent) && opponent->armorType() != CARD_TENGJIA
+            && glR2 < 60 && !aiHasEffectiveSha(current, opponent) && (int)current->handCards.size() >= 2) {
+            considerAction(best, AI_ACT_ZHANGBA, 64, 0, opponent);
+        }
+        if (current->general != NULL && !current->general->convertTag().empty()
+            && shaInRange && !kongchengBlocks(opponent) && !glNoSha
+            && !aiHasEffectiveSha(current, opponent) && canUseShaNow) {
+            int ci = aiPickConvertShaIndex(current, opponent);
+            if (ci == -1 && current->general->canConvertFromEquip()) {
+                int hs2 = (int)current->handCards.size();
+                int bestVal = 100000;
+                for (int r = hs2; r < ownCardCount(current); ++r) {
+                    Card c;
+                    if (!ownCardAt(current, r, c)) continue;
+                    if (c.type == CARD_SHA || !current->general->canActAsSha(c)) continue;
+                    Card v(CARD_SHA, c.suit, c.point, ELEM_NONE);
+                    bool usingW = (current->hasWeapon() && r == hs2);
+                    if (usingW && current->weaponType() == CARD_ZHUQUE && opponent->armorType() == CARD_TENGJIA) continue;
+                    if (!shaCardEffective(current, opponent, v)) continue;
+                    if (distanceBetween(current, opponent) > attackRangeIfUseOwnCard(current, r)) continue;
+                    int val = 45;
+                    if (val < bestVal) { bestVal = val; ci = r; }
+                }
+            }
+            if (ci != -1) considerAction(best, AI_ACT_CONVERT_SHA, 62, ci, opponent);
+        }
+
+        // ==================== 6. 武将主动技能（含低成本回血与控制） ====================
+        if (current->general != NULL) {
+            // 华佗【青囊】（低成本回血，健康缺血时高于吃桃）
+            if (current->general->isQingnang() && !current->qingnangUsed && !(current->aiTriedMask & 4)
+                && !current->handCards.empty()) {
+                Player* bestHeal = NULL;
+                int lowestCardVal = 1000;
+                for (size_t k = 0; k < current->handCards.size(); ++k) {
+                    lowestCardVal = min(lowestCardVal, aiKeepValue(current, current->handCards[k].type));
+                }
+                for (size_t k = 0; k < seatOrder.size(); ++k) {
+                    Player* q = seatOrder[k];
+                    if (q == NULL || q->isDead || q->hp >= q->maxHp) continue;
+                    if (q != current && !aiIsAlly(current, q)) continue;
+                    if (bestHeal == NULL || q->hp < bestHeal->hp) bestHeal = q;
+                }
+                if (bestHeal != NULL && (lowestCardVal < 75 || bestHeal->hp <= 1)) {
+                    int sc = (bestHeal->hp <= 1) ? 118 : ((bestHeal->hp == 2) ? 102 : 86);
+                    considerAction(best, AI_ACT_QINGNANG, sc, 0, bestHeal);
+                }
+            }
+            // 孙尚香【结姻】（双回血，健康缺血时高于吃桃）
+            if (current->general->isJieyin() && !current->jieyinUsed && !(current->aiTriedMask & 2)
+                && current->handCards.size() >= 2) {
+                Player* bestMale = NULL;
+                for (size_t k = 0; k < seatOrder.size(); ++k) {
+                    Player* q = seatOrder[k];
+                    if (q == NULL || q->isDead || q == current || q->general == NULL || q->general->isFemale()) continue;
+                    if (q->hp >= q->maxHp || !aiIsAlly(current, q)) continue;
+                    if (bestMale == NULL || (q->maxHp - q->hp) > (bestMale->maxHp - bestMale->hp)) bestMale = q;
+                }
+                if (bestMale != NULL) {
+                    int m1 = 1000, m2 = 1000;
+                    for (size_t k = 0; k < current->handCards.size(); ++k) {
+                        int v = aiKeepValue(current, current->handCards[k].type);
+                        if (v < m1) { m2 = m1; m1 = v; } else if (v < m2) m2 = v;
+                    }
+                    bool desp = (current->hp <= 1 || bestMale->hp <= 1);
+                    if (m1 + m2 <= 150 || desp) {
+                        considerAction(best, AI_ACT_JIEYIN, desp ? 116 : 84, 0, bestMale);
+                    }
+                }
+            }
+            // 刘备【仁德】
+            if (current->general->isRende() && !(current->aiTriedMask & 1) && !current->handCards.empty()) {
+                Player* ally = NULL;
+                for (size_t k = 0; k < seatOrder.size(); ++k) {
+                    Player* q = seatOrder[k];
+                    if (q != NULL && !q->isDead && q != current && aiIsAlly(current, q)) { ally = q; break; }
+                }
+                if (ally != NULL) {
+                    bool needHeal = (current->hp < current->maxHp || ally->hp < ally->maxHp) && !current->rendenHealed;
+                    if (needHeal || isOverflow) {
+                        int sc = (needHeal && current->hp <= 2) ? 95 : (needHeal ? 75 : 54);
+                        considerAction(best, AI_ACT_RENDE, sc, 0, ally);
+                    }
+                }
+            }
+            // 貂蝉【离间】
+            if (current->general->isLijian() && !current->lijianUsed && !(current->aiTriedMask & 8)
+                && ownCardCount(current) > 0) {
+                int foeMales = 0, nonKc = 0;
+                for (size_t k = 0; k < seatOrder.size(); ++k) {
+                    Player* q = seatOrder[k];
+                    if (q == NULL || q->isDead || q == current || q->general == NULL || q->general->isFemale()) continue;
+                    if (!aiIsFoe(current, q)) continue;
+                    ++foeMales;
+                    if (!kongchengBlocks(q)) ++nonKc;
+                }
+                if (foeMales >= 2 && nonKc >= 1) considerAction(best, AI_ACT_LIJIAN, 72, 0, opponent);
+            }
+            // 周瑜【反间】
+            if (current->general->isFanjian() && !current->fanjianUsed && !(current->aiTriedMask & 16)
+                && current->handCards.size() >= 2) {
+                bool twoSuits = false;
+                for (size_t k = 1; k < current->handCards.size(); ++k) {
+                    if (current->handCards[k].suit != current->handCards[0].suit) { twoSuits = true; break; }
+                }
+                if (twoSuits) considerAction(best, AI_ACT_FANJIAN, 66, 0, opponent);
+            }
+            // 主公技【激将】
+            if (hasJijiangActive(current) && !current->jijiangTried && canUseShaNow && shaInRange
+                && !kongchengBlocks(opponent) && !aiHasEffectiveSha(current, opponent)) {
+                bool hasShuAlly = false;
+                for (size_t k = 0; k < seatOrder.size(); ++k) {
+                    Player* q = seatOrder[k];
+                    if (q != NULL && !q->isDead && q != current && aiIsAlly(current, q)
+                        && q->general != NULL && q->general->faction() == 2 && !q->handCards.empty()) {
+                        hasShuAlly = true; break;
+                    }
+                }
+                if (hasShuAlly) considerAction(best, AI_ACT_JIJIANG, 60, 0, opponent);
+                else current->jijiangTried = true;
+            }
+        }
+
+        // ==================== 7. 闪电与诸葛亮【空城】收尾 ====================
+        if (!current->hasJudgeCard(CARD_SHANDIAN) && current->findCard(CARD_SHANDIAN) != -1
+            && !foeGuanxing && !foeGuicai) {
+            if (current->findCard(CARD_WUXIE) != -1) {
+                considerAction(best, AI_ACT_SHANDIAN, 48, 0, opponent);
+            } else if (isOverflow && current->hp >= 3) {
+                considerAction(best, AI_ACT_SHANDIAN, 26, 1, opponent);
+            }
+        }
+        if (current->general != NULL && current->general->hasKongcheng() && !current->handCards.empty()
+            && !opponent->isDead
+            && !(current->hp < current->maxHp && current->findCard(CARD_TAO) != -1)
+            && current->findCard(CARD_WUXIE) == -1) {
+            if (!current->hasUsedJiu && current->findCard(CARD_JIU) != -1) {
+                considerAction(best, AI_ACT_KONGCHENG, 18, 1, opponent);
+            } else if (current->findCard(CARD_LEBUSISHU) != -1 && !opponent->hasJudgeCard(CARD_LEBUSISHU)
+                       && !qianxunBlocks(opponent, CARD_LEBUSISHU)) {
+                considerAction(best, AI_ACT_KONGCHENG, 18, 2, opponent);
+            } else if (current->findCard(CARD_BINGLIANGCUNDUAN) != -1 && !opponent->hasJudgeCard(CARD_BINGLIANGCUNDUAN)
+                       && trickTargetInRange(current, opponent, CARD_BINGLIANGCUNDUAN)) {
+                considerAction(best, AI_ACT_KONGCHENG, 18, 3, opponent);
+            }
+        }
+
+        // ==================== 执行最高 EV 候选动作 ====================
+        if (best.kind == AI_ACT_NONE || best.score <= 0) break;
+        switch (best.kind) {
+        case AI_ACT_KUROU:
+            cout << "AI 决策(苦肉)：体力 " << current->hp << "，手牌 " << current->handCards.size()
+                 << (current->hp == 1 ? " 张（有【桃】自救，苦肉换牌）" : " 张（苦肉补牌）")
+                 << "，发动【苦肉】。" << endl;
+            useKurouSkill(current);
+            break;
+        case AI_ACT_TAO:
+            cout << "AI 决策(回血)：血量未满，使用【桃】。" << endl;
+            useTao(current);
+            break;
+        case AI_ACT_WUZHONG:
+            cout << "AI 决策(过牌)：使用【无中生有】补充手牌。" << endl;
+            useWuzhongshengyou(current);
+            break;
+        case AI_ACT_ZHIHENG:
+            if (!useZhihengSkill(current)) current->zhihengUsed = true;
+            break;
+        case AI_ACT_WUGU:
+            cout << "AI 决策(过牌)：使用【五谷丰登】，先手挑选收益牌。" << endl;
+            useWugu(current, opponent);
+            break;
+        case AI_ACT_TAOYUAN:
+            cout << "AI 决策(回复)：使用【桃园结义】，回复体力。" << endl;
+            useTaoyuan(current, opponent);
+            break;
+        case AI_ACT_EQUIP:
+            equipCard(current, best.arg1);
+            break;
+        case AI_ACT_SHUNSHOU:
+            cout << "AI 决策(削弱)：用【顺手牵羊】抢 " << best.target->name << " 的牌，优先拿走关键装备。" << endl;
+            useShunshou(current, best.target);
+            break;
+        case AI_ACT_GUOHE:
+            if (best.arg1 == 1) {
+                cout << "AI 决策(解控)：友方 " << best.target->name << " 判定区有延时锦囊，用【过河拆桥】帮其拆除。" << endl;
+            } else {
+                cout << "AI 决策(削弱)：先【过河拆桥】拆 " << best.target->name << " 的牌，优先拆掉关键装备。" << endl;
+            }
+            useGuohe(current, best.target);
+            break;
+        case AI_ACT_QIXI: {
+            Card qc;
+            ownCardAt(current, best.arg1, qc);
+            bool allyJudge = aiIsAlly(current, best.target);
+            cout << "AI 决策(奇袭)：将黑色牌" << cardLabel(qc)
+                 << (best.arg1 >= (int)current->handCards.size() ? "（装备区）" : "")
+                 << " 当【过河拆桥】对 " << (allyJudge ? "友方 " : "") << best.target->name << " 使用。" << endl;
+            useQixiAsGuohe(current, best.target, best.arg1);
+            break;
+        }
+        case AI_ACT_LEBU:
+            cout << "AI 决策(控场)：" << best.target->name << " 手牌 " << best.target->handCards.size()
+                 << " 张，贴【乐不思蜀】限制其出牌阶段。" << endl;
+            useDelayJudge(current, best.target, CARD_LEBUSISHU);
+            break;
+        case AI_ACT_BINGLIANG:
+            cout << "AI 决策(控场)：对 " << best.target->name << " 贴【兵粮寸断】，断掉其下回合 2 张摸牌。" << endl;
+            useDelayJudge(current, best.target, CARD_BINGLIANGCUNDUAN);
+            break;
+        case AI_ACT_GUOSE: {
+            Card gc;
+            ownCardAt(current, best.arg1, gc);
+            cout << "AI 决策(国色)：将方块牌" << cardLabel(gc)
+                 << (best.arg1 >= (int)current->handCards.size() ? "（装备区）" : "")
+                 << " 当【乐不思蜀】对 " << best.target->name << " 使用。" << endl;
+            useGuoseAsLebu(current, best.target, best.arg1);
+            break;
+        }
+        case AI_ACT_TIESUO_CHAIN:
+            cout << "AI 决策(铁索)：手有属性伤害来源，横置目标准备传导属性伤害。" << endl;
+            useTiesuo(current, best.target, 1);
+            break;
+        case AI_ACT_TIESUO_RECAST:
+            cout << "AI 决策(铁索)：暂无属性伤害来源或可横置目标均已横置，重铸【铁索连环】换一张牌。" << endl;
+            useTiesuo(current, best.target, 4);
+            break;
+        case AI_ACT_JIEDAO:
+            cout << "AI 决策(借刀)：" << best.target->name << " 装备武器，使用【借刀杀人】逼其出杀或交出武器。" << endl;
+            useJiedao(current, best.target);
+            break;
+        case AI_ACT_NANMAN:
+            cout << (best.arg1 == 1 ? "AI 决策(防弃)：手牌溢出且评估安全，使用【南蛮入侵】。"
+                                    : "AI 决策(进攻)：使用【南蛮入侵】消耗对手【杀】或造成伤害。") << endl;
+            useNanman(current, best.target);
+            break;
+        case AI_ACT_WANJIAN:
+            cout << (best.arg1 == 1 ? "AI 决策(防弃)：手牌溢出且评估安全，使用【万箭齐发】。"
+                                    : "AI 决策(进攻)：使用【万箭齐发】逼出【闪】或造成伤害。") << endl;
+            useWanjian(current, best.target);
+            break;
+        case AI_ACT_HUOGONG:
+            cout << "AI 决策(火攻)：对 " << best.target->name << " 使用【火攻】。" << endl;
+            useHuogong(current, best.target);
+            break;
+        case AI_ACT_JIU_SHA:
+            if (!aiTryJiuSha(current, best.target, pShan, glR2)) {
+                // 保底防死循环（正常与 aiCanJiuSha 严格一致不会触发）
+                safetyLimit = 0;
+            }
+            break;
+        case AI_ACT_DUEL:
+            cout << "AI 决策(决斗)：对 " << best.target->name << " 发起【决斗】。" << endl;
+            useDuel(current, best.target);
+            break;
+        case AI_ACT_SHA:
+            if (best.target->armorType() == CARD_RENWANG_DUN) {
+                cout << "AI 应对【仁王盾】：跳过黑色【杀】，只使用红色【杀】。" << endl;
+            }
+            useSha(current, best.target);
+            break;
+        case AI_ACT_ZHANGBA:
+            cout << "AI 决策(丈八)：无有效【杀】，两牌当杀。" << endl;
+            useZhangba(current, best.target);
+            break;
+        case AI_ACT_CONVERT_SHA: {
+            Card convCard;
+            ownCardAt(current, best.arg1, convCard);
+            cout << "AI 决策(" << current->general->convertTag() << ")：把"
+                 << cardLabel(convCard) << (best.arg1 >= (int)current->handCards.size() ? "（装备区）" : "")
+                 << " 当【杀】使用。" << endl;
+            useShaWithCard(current, best.target, best.arg1, current->general->convertTag());
+            break;
+        }
+        case AI_ACT_RENDE:
+            current->aiTriedMask |= 1;
+            useRendeSkill(current);
+            break;
+        case AI_ACT_JIEYIN:
+            current->aiTriedMask |= 2;
+            useJieyinSkill(current);
+            break;
+        case AI_ACT_QINGNANG:
+            current->aiTriedMask |= 4;
+            useQingnangSkill(current);
+            break;
+        case AI_ACT_LIJIAN:
+            current->aiTriedMask |= 8;
+            useLijianSkill(current);
+            break;
+        case AI_ACT_FANJIAN:
+            current->aiTriedMask |= 16;
+            useFanjianSkill(current);
+            break;
+        case AI_ACT_JIJIANG:
+            cout << "AI 决策(激将)：手中没有有效【杀】，尝试发动主公技【激将】向同势力角色借【杀】。" << endl;
+            useJijiang(current, best.target);
+            break;
+        case AI_ACT_SHANDIAN:
+            cout << (best.arg1 == 1 ? "AI 决策(防弃)：手牌溢出且血量健康，挂【闪电】避免被弃。"
+                                    : "AI 决策(闪电)：手握【无懈可击】自保，挂【闪电】博弈。") << endl;
+            useDelayJudge(current, best.target, CARD_SHANDIAN);
+            break;
+        case AI_ACT_KONGCHENG:
+            if (best.arg1 == 1) {
+                cout << "AI 决策(空城)：用掉手中的【酒】，尽量清空手牌以进入【空城】。" << endl;
+                useJiu(current);
+            } else if (best.arg1 == 2) {
+                cout << "AI 决策(空城)：把手中的【乐不思蜀】贴给 " << best.target->name << "，清空手牌进入【空城】。" << endl;
+                useDelayJudge(current, best.target, CARD_LEBUSISHU);
+            } else {
+                cout << "AI 决策(空城)：把手中的【兵粮寸断】贴给 " << best.target->name << "，清空手牌进入【空城】。" << endl;
+                useDelayJudge(current, best.target, CARD_BINGLIANGCUNDUAN);
+            }
+            break;
+        default:
+            safetyLimit = 0;
+            break;
+        }
+    }
+    cout << "AI 评估：出牌阶段结束。" << endl;
 }

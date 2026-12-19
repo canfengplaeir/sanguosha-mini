@@ -663,17 +663,8 @@ cout << "\n[弃牌阶段] 【庸肆】锁定技：" << current->name << " 须先
 << " 张牌（含手牌与装备区，场上存活势力数 " << fx << "）。" << endl;
 for (int k = 0; k < fx && ownCardCount(current) > 0; ++k) {
 if (current->isAI) {
-int bestR = 0, lowest = 100000;
-for (size_t i = 0; i < current->handCards.size(); ++i) {
-int v = aiKeepValue(current, current->handCards[i].type);
-if (v < lowest) { lowest = v; bestR = (int)i; }
-}
-const std::optional<Card>* eqSlots[4] = { &current->weapon, &current->armor, &current->offMount, &current->defMount };
-for (int s = 0; s < 4; ++s) {
-if (!eqSlots[s]->has_value()) continue;
-int v = aiEquippedCardKeepValue(current, s, **eqSlots[s]);
-if (v < lowest) { lowest = v; bestR = equipZoneIndex(current, s); }
-}
+int bestR = aiPickYongsiDiscard(current);
+if (bestR < 0) bestR = 0;
 Card chosenCard;
 if (ownCardAt(current, bestR, chosenCard)) {
 cout << "AI 【庸肆】弃置了: " << cardLabel(chosenCard) << endl;
@@ -710,12 +701,9 @@ cout << "\n[弃牌阶段] " << current->name << " 手牌数(" << handSize
 << ")超过体力值(" << current->hp << ")，需要弃置 " << (handSize - handLimit) << " 张牌。" << endl;
 if (current->isAI) {
 while ((int)current->handCards.size() > handLimit) {
-// AI 弃牌：弃掉保留价值最低的一张（不再盲弃第一张非防御牌）
-int discardIdx = 0, lowest = 100000;
-for (size_t i = 0; i < current->handCards.size(); ++i) {
-int v = aiKeepValue(current, current->handCards[i].type);
-if (v < lowest) { lowest = v; discardIdx = (int)i; }
-}
+// AI 弃牌：手牌结构协同估值（连弩保杀 / 酒杀配对 / 残血保桃闪无懈 / 花色多样）
+int discardIdx = aiPickDiscardIndex(current);
+if (discardIdx < 0) discardIdx = 0;
 cout << "AI 弃置了: " << cardLabel(current->handCards[discardIdx]) << endl;
 current->takeHandCardAt(discardIdx, true);
 }

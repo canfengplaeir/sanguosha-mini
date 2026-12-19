@@ -504,11 +504,110 @@ int runFuzz(const string& modeArg, const string& policyArg, int games, uint64_t 
     return 0;
 }
 
+int runBench(const string& modeArg, int games, uint64_t masterSeed, bool omniscient) {
+    vector<int> modes;
+    if (modeArg == "all") {
+        for (int i = 0; i < ModeRegistry::count(); ++i) modes.push_back(i);
+    } else {
+        int m = modeFromKey(modeArg);
+        if (m < 0) { std::cerr << "invalid --mode: " << modeArg << "\n"; return 2; }
+        modes.push_back(m);
+    }
+    if (games <= 0) { std::cerr << "--games must be > 0\n"; return 2; }
+
+    auto totalT0 = std::chrono::steady_clock::now();
+    long long totalGames = 0;
+    std::cout << "=== sgs_selftest --bench (games/mode=" << games
+              << ", mode=" << modeArg
+              << ", seed=" << masterSeed
+              << ", omniscient=" << (omniscient ? "true" : "false") << ") ===\n";
+    std::cout << std::fixed << std::setprecision(1);
+
+    for (size_t mi = 0; mi < modes.size(); ++mi) {
+        int m = modes[mi];
+        auto modeT0 = std::chrono::steady_clock::now();
+        int winA = 0, winB = 0, winC = 0, draws = 0;
+        long long sumTurns = 0;
+        for (int i = 0; i < games; ++i) {
+            uint64_t gameSeed = deriveSeed(deriveSeed(masterSeed, (uint64_t)(m + 1)), (uint64_t)(i + 1));
+            ScopedCoutCapture cap;
+            try {
+                Game game(gameSeed);
+                game.modePreset = true;
+                game.setMode(ModeRegistry::get(m));
+                game.forceAllAI = true;
+                game.p1->isAI = true;
+                game.p2->isAI = true;
+                game.omniscientAI = omniscient;
+                Player* winner = game.run();
+                sumTurns += game.loopRounds;
+                if (m == 0 || m == 1) {
+                    if (winner == game.p1) ++winA;
+                    else if (winner == game.p2) ++winB;
+                    else ++draws;
+                } else if (m == 2) {
+                    if (winner != NULL && winner->team == 0) ++winA;
+                    else if (winner != NULL && winner->team == 1) ++winB;
+                    else ++draws;
+                } else {
+                    int iw = game.identityWinner();
+                    if (iw == IDW_LORD_SIDE) ++winA;
+                    else if (iw == IDW_REBELS) ++winB;
+                    else if (iw == IDW_RENEGADE) ++winC;
+                    else ++draws;
+                }
+            } catch (const InvariantViolation& e) {
+                std::cerr << "BENCH FAILURE mode=" << modeKey(m) << " game=" << i
+                          << " seed=" << gameSeed << " InvariantViolation: " << e.what() << "\n";
+                return 1;
+            } catch (const std::exception& e) {
+                std::cerr << "BENCH FAILURE mode=" << modeKey(m) << " game=" << i
+                          << " seed=" << gameSeed << " std::exception: " << e.what() << "\n";
+                return 1;
+            } catch (...) {
+                std::cerr << "BENCH FAILURE mode=" << modeKey(m) << " game=" << i
+                          << " seed=" << gameSeed << " unknown exception\n";
+                return 1;
+            }
+            ++totalGames;
+        }
+        auto modeT1 = std::chrono::steady_clock::now();
+        long long modeMs = std::chrono::duration_cast<std::chrono::milliseconds>(modeT1 - modeT0).count();
+        double avgTurns = (double)sumTurns / (double)games;
+        double pctA = 100.0 * (double)winA / (double)games;
+        double pctB = 100.0 * (double)winB / (double)games;
+        double pctC = 100.0 * (double)winC / (double)games;
+        double pctD = 100.0 * (double)draws / (double)games;
+        std::cout << "  [" << std::left << std::setw(9) << modeKey(m) << std::right << "] "
+                  << "games=" << games << " | ";
+        if (m == 0 || m == 1) {
+            std::cout << "P1(first)=" << winA << " (" << pctA << "%) "
+                      << "P2(second)=" << winB << " (" << pctB << "%) "
+                      << "draw=" << draws << " (" << pctD << "%)";
+        } else if (m == 2) {
+            std::cout << "Blue(1/4)=" << winA << " (" << pctA << "%) "
+                      << "Red(2/3)=" << winB << " (" << pctB << "%) "
+                      << "draw=" << draws << " (" << pctD << "%)";
+        } else {
+            std::cout << "LordSide=" << winA << " (" << pctA << "%) "
+                      << "Rebels=" << winB << " (" << pctB << "%) "
+                      << "Renegade=" << winC << " (" << pctC << "%) "
+                      << "draw=" << draws << " (" << pctD << "%)";
+        }
+        std::cout << " | avgTurns=" << avgTurns << " | " << modeMs << " ms\n";
+    }
+    auto totalT1 = std::chrono::steady_clock::now();
+    long long totalMs = std::chrono::duration_cast<std::chrono::milliseconds>(totalT1 - totalT0).count();
+    std::cout << "bench OK: " << totalGames << " games total, " << totalMs << " ms\n";
+    return 0;
+}
+
 void printUsage() {
-    std::cout << "sgs_selftest - deterministic fuzz / replay / invariant oracle\n"
-              << "Usage://n"
+    std::cout << "sgs_selftest - deterministic fuzz / replay / bench / invariant oracle\n"
+              << "Usage:\n"
               << "  sgs_selftest --verify\n"
               << "  sgs_selftest --fuzz [--games N] [--mode all|duel|barrage|team|identity5|identity8] [--policy ai|script] [--seed S] [--out DIR]\n"
+              << "  sgs_selftest --bench [--games N] [--mode all|duel|barrage|team|identity5|identity8] [--seed S] [--omniscient]\n"
               << "  sgs_selftest --replay <gameSeedDecimal> [--mode duel|barrage|team|identity5|identity8] [--policy ai|script] [--out DIR]\n";
 }
 
@@ -518,7 +617,11 @@ int main(int argc, char** argv) {
     if (argc <= 1) { printUsage(); return 0; }
     bool doVerify = false;
     bool doFuzz = false;
+    bool doBench = false;
     bool doReplay = false;
+    bool omniscient = false;
+    bool gamesSet = false;
+    bool seedSet = false;
     int games = 20;
     string modeArg = "all";
     string policyArg = "ai";
@@ -530,19 +633,29 @@ int main(int argc, char** argv) {
         string a = argv[i];
         if (a == "--verify") doVerify = true;
         else if (a == "--fuzz") doFuzz = true;
+        else if (a == "--bench") doBench = true;
+        else if (a == "--omniscient") omniscient = true;
         else if (a == "--replay") {
             doReplay = true;
             if (i + 1 >= argc) { std::cerr << "--replay requires <gameSeed>\n"; return 2; }
             replaySeed = std::strtoull(argv[++i], NULL, 10);
-        } else if (a == "--games" && i + 1 < argc) games = std::atoi(argv[++i]);
+        } else if (a == "--games" && i + 1 < argc) { games = std::atoi(argv[++i]); gamesSet = true; }
         else if (a == "--mode" && i + 1 < argc) modeArg = argv[++i];
         else if (a == "--policy" && i + 1 < argc) policyArg = argv[++i];
-        else if (a == "--seed" && i + 1 < argc) seed = std::strtoull(argv[++i], NULL, 10);
+        else if (a == "--seed" && i + 1 < argc) { seed = std::strtoull(argv[++i], NULL, 10); seedSet = true; }
         else if (a == "--out" && i + 1 < argc) outDir = argv[++i];
         else if (a == "--help" || a == "-h") { printUsage(); return 0; }
         else { std::cerr << "unknown/invalid argument: " << a << "\n"; printUsage(); return 2; }
     }
     if (doVerify) return runVerify();
+    if (doBench) {
+        if (!gamesSet) games = 100;
+        if (!seedSet) seed = 20261300ULL;
+        if (modeArg != "all" && modeFromKey(modeArg) < 0) {
+            std::cerr << "invalid --mode: " << modeArg << "\n"; return 2;
+        }
+        return runBench(modeArg, games, seed, omniscient);
+    }
     if (doReplay) {
         int m = modeFromKey(modeArg == "all" ? "duel" : modeArg);
         if (m < 0) { std::cerr << "invalid --mode: " << modeArg << "\n"; return 2; }

@@ -203,7 +203,8 @@ bool resolveWuxie(Player* target, CardType currentCardType);
 void setupTeamSeats();
 void setupIdentitySeats(); // 身份局：建立 N 个座位 + 军争 160 张牌堆（含坐骑）
 bool sameTeam(const Player* a, const Player* b) const;
-// —— 身份局公开信息 AI：由 lordStance 信念推导的敌意关系（非身份局 / omniscientAI 时等价于 sameTeam）——
+// —— 身份局公开信息 AI：精确贝叶斯 3 维身份信念与敌意关系（非身份局 / omniscientAI 时等价于 sameTeam）——
+std::vector<RoleBelief> computeRoleBeliefs(const Player* observer) const; // 精确槽位消元 + 公开 lordStance 似然
 int aiHostility(const Player* self, const Player* other) const; // <0 友方，0 身份未明，>0 敌方
 bool aiIsAlly(const Player* self, const Player* other) const;   // 严格友方：不攻击、愿意给牌/救援/无懈保护
 bool aiIsFoe(const Player* self, const Player* other) const;    // 可攻击对象（含身份未明者；己方与严格友方除外）
@@ -269,12 +270,18 @@ int knownOppCount(Player* self, CardType need, int &knownTotal, Player* about = 
 void subtractKnownHand(Player* self, int pool[CARD_TYPE_COUNT], int &poolTotal, int &sampleH, int knownTotal, Player* about = NULL);
 int estimateResponse(Player* self, Player* opponent, CardType need);
 int estimateResponseAtLeast(Player* self, Player* opponent, CardType need, int k);
+int estimateRedCardProb(Player* observer, Player* target); // 纯公开信息估算目标持有红牌概率（0~100，用于应对华佗【急救】）
+int aiWuguScore(Player* current, bool isOverflow);         // 评估【五谷丰登】在当前局面的期望价值（<=0 不开）
+int aiDiscardCardValue(Player* current, int handIdx);      // 弃牌阶段手牌结构协同估值（连弩保杀/酒杀配对/残血保命/花色多样）
+int aiPickDiscardIndex(Player* current);                   // 弃牌阶段选择价值最低的手牌下标
+int aiPickYongsiDiscard(Player* current);                  // 袁术【庸肆】弃牌选择（含古锭刀防空手与受伤白银狮子回血）
 int aiHandExpectedValue(Player* target, bool toThief, Player* thief, int &poolTotal);
 void aiCollectZoneScores(Player* target, bool toThief, Player* thief,
 std::vector<std::pair<int, int> > &zs, std::vector<std::string> &labels, int &poolTotal, bool allowJudge = true);
 int aiPickTargetZone(Player* target, bool toThief, Player* thief, bool allowJudge = true);
 bool aiShouldUseHanbing(Player* current, Player* opponent, int realDmg);
 bool aiShouldDuel(Player* current, Player* opponent, int pSha);
+bool aiCanJiuSha(Player* current, Player* opponent, int pShan, int glRisk, int* outBonus = NULL); // 仅评估是否值得发动【酒杀】（无副作用）
 bool aiTryJiuSha(Player* current, Player* opponent, int pShan, int glRisk); // AI【酒杀】决策与连招执行（实杀/丈八/转化杀、白银狮子锁伤、明牌闪、斩杀线、方天/铁索）
 // —— 标准版扩展武将 AI 加强 ——
 bool aiShouldKurou(Player* current, Player* opponent);                      // 黄盖：是否发动【苦肉】

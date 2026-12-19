@@ -2,6 +2,7 @@
 #include "console.h"
 #include "ai.h"
 #include <cstdlib>
+#include <cmath>
 #include <set>
 using namespace std;
 
@@ -102,78 +103,164 @@ if (v < -100) v = -100;
 actor->lordStance = v;
 }
 
-// 身份局公开信息 AI 的敌意分：<0 友方（不攻击/愿意给牌与救援），0 身份未明（可攻击但优先级低、不给关键牌），
+// 身份局公开信息 AI 的敌意分（v1.3.0 接入精确贝叶斯 3 维身份信念 computeRoleBeliefs）：
+// <0 友方（不攻击/愿意给牌与救援），0 身份未明（可攻击但优先级低、不给关键牌），
 // >0 敌方（优先攻击、不救援）。非身份局或 omniscientAI=true 时退化为真实阵营（sameTeam → -100 / +100），
-// 保证 1v1 / 无限火力 / 2v2（以及显式开启全知的身份局）行为与旧版逐字节一致。
+// 保证 1v1 / 无限火力 / 2v2（以及显式开启全知的身份局）行为严格不变。
 int Game::aiHostility(const Player* self, const Player* other) const {
-if (self == NULL || other == NULL) return 0;
-if (self == other) return -100;
-if (!isIdentityMode() || omniscientAI) return sameTeam(self, other) ? -100 : 100;
-if (other->isDead) return sameTeam(self, other) ? -100 : 100; // 阵亡角色身份公开
-Identity me = self->identity;
-if (me == ID_NONE) return sameTeam(self, other) ? -100 : 100;
-bool otherLord = other->isLord || other == lordPlayer;
-int stance = other->lordStance;
-bool exposedRebel = (stance <= -10);
-bool exposedLoyal = (stance >= 10);
-if (me == ID_LORD || me == ID_LOYALIST) {
-if (otherLord) return -100;   // 主公是主公方核心
-if (exposedRebel) return 100; // 已跳反 → 集火目标
-if (exposedLoyal) return -100;// 已表忠 → 避免误伤
-return 0;                     // 身份未明：可压制高威胁者，但不给关键牌
-}
-if (me == ID_REBEL) {
-if (otherLord) return 100;    // 主公是首要目标
-if (exposedRebel) return -100; // 疑似同伴：不内讧、可给牌/救援
-if (exposedLoyal) return 100;  // 已表忠 → 敌方
-return 0;                     // 未明：可攻击但次于主公
-}
-if (me == ID_RENEGADE) {
-// 内奸精细控场（严格公开信息：存活人数、主公血量、阵亡角色公开揭示的身份、lordStance 公开立场）：
-// 1) 场上仍有第三方时保主公（主公危急时同样保主，防反贼提前杀主令内奸直接落败）；仅剩主公与自己时全力单挑主公；
-// 2) 优先压制已跳反者（lordStance <= -10）中威胁最高的目标（目标评分另计 enemyThreat/残血）；
-// 3) 反贼已大部阵亡、主公方明显占优时，转而压制已表忠者与其他非主公角色，避免主公方稳保主公。
-bool lordAlive = false;
-int aliveOthers = 0, exposedRebels = 0, exposedLoyals = 0;
-int exposedRebelHp = 0, exposedLoyalHp = 0;
-int deadRebels = 0, deadLoyals = 0;
-Player* lord = NULL;
-for (size_t i = 0; i < seatOrder.size(); ++i) {
-Player* q = seatOrder[i];
-if (q == NULL || q == self) continue;
-if (q->isDead) {
-if (q->identity == ID_REBEL) ++deadRebels;        // 阵亡后身份公开揭示
-else if (q->identity == ID_LOYALIST) ++deadLoyals;
-continue;
-}
-++aliveOthers;
-if (q->isLord || q == lordPlayer) { lordAlive = true; lord = q; continue; }
-if (q->lordStance <= -10) { ++exposedRebels; exposedRebelHp += q->hp; }
-else if (q->lordStance >= 10) { ++exposedLoyals; exposedLoyalHp += q->hp; }
-}
-int lordHp = (lord != NULL) ? lord->hp : 0;
-bool rebelsWiped = (deadRebels >= 2 && deadRebels > deadLoyals)
-|| (exposedRebels == 0 && deadRebels >= 1 && exposedLoyals >= 1);
-bool lordSideDominant = rebelsWiped
-|| (exposedRebels == 0 && (exposedLoyals >= 2 || (exposedLoyals >= 1 && lordHp + exposedLoyalHp >= 6)));
-if (otherLord) {
-if (!lordAlive) return 100;
-if (aliveOthers >= 2) return -100; // 尚有第三方：保主（主公濒死时由救援逻辑出桃相救）
-return 100;                        // 仅剩主公与内奸：全力集火主公，不再保主
-}
-if (exposedRebel) return 100;        // 压制已跳反者，避免反贼提前获胜
-if (exposedLoyal) {
-if (lordSideDominant) return 100;  // 主公方占优：压制已表忠者，防止其稳保主公
-bool rebelsStrong = (exposedRebels > exposedLoyals)
-|| (exposedRebels >= 1 && exposedRebelHp > exposedLoyalHp + (lordHp <= 2 ? 0 : 2))
-|| (lordHp <= 2 && exposedRebels >= 1 && exposedRebels >= exposedLoyals);
-return rebelsStrong ? 20 : 100;    // 反贼势大时暂缓打忠臣，留待两败俱伤
-}
-// 身份未明者：主公方占优时略提高压制意愿；否则保持 0（可攻击但不给关键牌）
-if (lordSideDominant && lordHp > 0) return 20;
-return 0;
-}
-return sameTeam(self, other) ? -100 : 100;
+    if (self == NULL || other == NULL) return 0;
+    if (self == other) return -100;
+    if (!isIdentityMode() || omniscientAI) return sameTeam(self, other) ? -100 : 100;
+    if (other->isDead) return sameTeam(self, other) ? -100 : 100; // 阵亡角色身份公开
+    Identity me = self->identity;
+    if (me == ID_NONE) return sameTeam(self, other) ? -100 : 100;
+    bool otherLord = other->isLord || other == lordPlayer;
+    if (me == ID_LORD || me == ID_LOYALIST) {
+        if (otherLord) return -100;
+    } else if (me == ID_REBEL) {
+        if (otherLord) return 100;
+    }
+    int otherIdx = -1;
+    for (size_t i = 0; i < seatOrder.size(); ++i) {
+        if (seatOrder[i] == other) { otherIdx = (int)i; break; }
+    }
+    if (otherIdx < 0) return 0;
+    std::vector<RoleBelief> beliefs = computeRoleBeliefs(self);
+    const RoleBelief& b = beliefs[(size_t)otherIdx];
+    // 统计剩余存活未知非主公的平均先验与最高敌对概率（防止全员表忠时把唯一剩余反/内也当成友方）
+    double sumL = 0.0, sumR = 0.0, sumThreat = 0.0, maxThreat = 0.0;
+    int unkCount = 0;
+    for (size_t i = 0; i < seatOrder.size(); ++i) {
+        const Player* q = seatOrder[i];
+        if (q == NULL || q->isDead || q == self || q->isLord || q == lordPlayer) continue;
+        sumL += beliefs[i].loyal;
+        sumR += beliefs[i].rebel;
+        double thr = beliefs[i].rebel + beliefs[i].renegade;
+        sumThreat += thr;
+        if (thr > maxThreat) maxThreat = thr;
+        ++unkCount;
+    }
+    int stance = other->lordStance;
+    if (me == ID_LORD || me == ID_LOYALIST) {
+        // 槽位消元证明目标绝不可能是忠臣（如全部忠臣已阵亡，或观察者自己就是唯一忠臣）
+        if (b.loyal < 1e-9) {
+            if (stance <= -10 || b.rebel >= 0.70) return 100;
+            int h = (int)std::lround((b.rebel + 0.55 * b.renegade) * 100.0);
+            if (h < 35) h = 35;
+            if (h > 100) h = 100;
+            return h;
+        }
+        // 槽位消元证明目标必为忠臣
+        if (b.rebel < 1e-9 && b.renegade < 1e-9) return -100;
+        double myThreat = b.rebel + b.renegade;
+        bool topSuspect = (sumThreat >= 0.5 && myThreat >= maxThreat - 1e-6);
+        // 全部反贼已阵亡（仅剩忠臣与内奸）：内奸必在存活非主公中，绝不把最高嫌疑者当友方导致僵局
+        if (b.rebel < 1e-9) {
+            if (topSuspect) {
+                int h = (int)std::lround(b.renegade * 100.0);
+                if (h < 40) h = 40;
+                if (h > 100) h = 100;
+                return h;
+            }
+            if (stance >= 10 || b.loyal >= 0.60) return -80;
+            if (b.renegade > b.loyal + 0.15) {
+                int h = (int)std::lround((b.renegade - b.loyal) * 120.0);
+                return (h > 100) ? 100 : (h < 20 ? 20 : h);
+            }
+            return 0;
+        }
+        if (stance <= -10 || (b.rebel >= 0.65 && b.rebel > b.loyal + 0.35)) return 100;
+        if (!topSuspect && (b.loyal >= 0.55 || (stance >= 10 && b.loyal > b.rebel)
+            || (b.loyal > b.rebel + 0.15 && stance > 0))) {
+            int h = (int)std::lround((b.loyal - b.rebel) * 150.0 + 30.0);
+            if (h < 30) h = 30;
+            if (h > 100) h = 100;
+            return -h;
+        }
+        double priorDiff = (unkCount > 0) ? (sumR - sumL) / (double)unkCount : 0.0;
+        double shift = (b.rebel - b.loyal) - priorDiff;
+        if (std::fabs(shift) < 0.04 && stance == 0) return 0;
+        if (shift > 0.0) {
+            int h = (int)std::lround(shift * 180.0);
+            if (h < 10) h = 10;
+            if (h > 100) h = 100;
+            return h;
+        }
+        return 0;
+    }
+    if (me == ID_REBEL) {
+        // 槽位消元证明目标绝不可能是反贼（其余反贼均已阵亡）
+        if (b.rebel < 1e-9) return 100;
+        if (b.loyal < 1e-9 && b.renegade < 1e-9) return -100;
+        if (stance <= -10 && b.rebel > b.loyal) {
+            int h = (int)std::lround((b.rebel - b.loyal) * 140.0 + 35.0);
+            if (h < 50) h = 50;
+            if (h > 100) h = 100;
+            return -h;
+        }
+        if (stance >= 10 && b.loyal > b.rebel) return 100;
+        if (b.rebel >= 0.62 && b.rebel > b.loyal + 0.25) {
+            int h = (int)std::lround((b.rebel - b.loyal) * 120.0);
+            if (h < 30) h = 30;
+            if (h > 100) h = 100;
+            return -h;
+        }
+        double priorDiff = (unkCount > 0) ? (sumL - sumR) / (double)unkCount : 0.0;
+        double shift = (b.loyal - b.rebel) - priorDiff;
+        if (std::fabs(shift) < 0.04 && stance == 0) return 0;
+        if (shift > 0.0) {
+            int h = (int)std::lround(shift * 180.0);
+            if (h < 10) h = 10;
+            if (h > 100) h = 100;
+            return h;
+        }
+        return 0;
+    }
+    if (me == ID_RENEGADE) {
+        // 内奸贝叶斯控场：观察者已知自身是唯一内奸，故其余存活非主公满足 pRenegade == 0、pLoyal + pRebel == 1！
+        // 用精确后验期望统计剩余忠/反期望人数与血量，结合主公血量决定保主 / 压反 / 压忠 / 单挑转攻。
+        bool lordAlive = false;
+        int aliveOthers = 0;
+        int lordHp = 0;
+        double expRebels = 0.0, expLoyals = 0.0;
+        double expRebelHp = 0.0, expLoyalHp = 0.0;
+        for (size_t i = 0; i < seatOrder.size(); ++i) {
+            const Player* q = seatOrder[i];
+            if (q == NULL || q->isDead || q == self) continue;
+            ++aliveOthers;
+            if (q->isLord || q == lordPlayer) { lordAlive = true; lordHp = q->hp; continue; }
+            expRebels += beliefs[i].rebel;
+            expLoyals += beliefs[i].loyal;
+            expRebelHp += beliefs[i].rebel * (double)q->hp;
+            expLoyalHp += beliefs[i].loyal * (double)q->hp;
+        }
+        if (otherLord) {
+            if (!lordAlive) return 100;
+            if (aliveOthers >= 2) return -100; // 尚有第三方：保主（主公濒死出桃相救）
+            return 100;                        // 仅剩主公与内奸：全力单挑集火主公
+        }
+        bool rebelsWiped = (expRebels < 1e-6);
+        bool lordSideDominant = rebelsWiped
+            || (expRebels < 0.45 && (expLoyals >= 1.5 || (expLoyals >= 0.7 && (double)lordHp + expLoyalHp >= 6.0)));
+        bool rebelsStrong = !rebelsWiped
+            && ((expRebels > expLoyals + 0.35)
+                || (expRebels >= 0.8 && expRebelHp > expLoyalHp + (lordHp <= 2 ? 0.0 : 2.0))
+                || (lordHp <= 2 && expRebels >= 0.8 && expRebels >= expLoyals));
+        if (b.rebel >= 0.60) return 100; // 高概率反贼：果断压制，防反贼速推主公
+        if (b.loyal >= 0.60) {
+            if (lordSideDominant) return 100; // 反贼已清或主忠大优：转压忠臣
+            return rebelsStrong ? 20 : 100;   // 反贼势大时暂缓打忠臣，留待两败俱伤
+        }
+        if (lordSideDominant && lordHp > 0) return 20;
+        if (rebelsStrong && b.rebel > b.loyal + 0.05) {
+            int h = (int)std::lround((b.rebel - b.loyal) * 80.0);
+            if (h < 10) h = 10;
+            if (h > 60) h = 60;
+            return h;
+        }
+        return 0;
+    }
+    return sameTeam(self, other) ? -100 : 100;
 }
 
 bool Game::aiIsAlly(const Player* self, const Player* other) const {
@@ -1012,9 +1099,10 @@ if (alivePlayers().empty()) break;
 continue;
 }
 Player* opp = firstAliveEnemy(cur);
-if (opp == NULL) { // 已经没有敌方角色：对局应已结束
+if (opp == NULL) {
 if (mode != NULL && mode->isGameOver(this)) { winner = mode->pickWinner(this); break; }
-continue;
+opp = nextSeatPlayer(cur); // 对局尚未结束时绝不非法跳过存活角色回合（防公开信念暂误判全员友方导致僵局）
+if (opp == NULL) continue;
 }
 startTurn(cur, opp);
 enforceInvariants(this, "startTurn");

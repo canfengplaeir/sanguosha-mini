@@ -1,6 +1,6 @@
 # 三国杀 · 极简版 —— AI 交接文档
 
-> **交接基线**：2026-12-19 · 版本 `v1.2.14`（以根目录 `VERSION` 为准）
+> **交接基线**：2026-12-19 · 版本 `v1.3.0`（以根目录 `VERSION` 为准）
 > **仓库**：https://github.com/canfengplaeir/sanguosha-mini （public，默认分支 `main`）
 > **面向读者**：接手本项目的 AI / 开发者。请先完整阅读本文，再读 `CONTRIBUTING.md` 与 `README.md` 的「更新日志」「工程约定」「官方规则核对记录」。
 > **文档状态**：本交接文档自包含（工作区 `.workbuddy/memory/` 不随 git 分发，仅作本机辅助记忆）。
@@ -19,11 +19,11 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 版本 | `VERSION` = `1.2.14`（全量官方 FAQ 深度审计与修复、控制台速查校准、README 历史清理 P1-4 闭环、CI Actions Node 24 升级 & MIT `LICENSE` P2-8 闭环、5000 局高强度全模式 fuzz 收官；`v1.2.13` 为 AI 逻辑深度进化 + `ai_play.cpp` 拆分 P2-6 收口；`v1.2.12` 为 `SGS_SNAPSHOT 4` P2-5 + 武将势力拆分；`v1.2.11` 为伤害上下文 + 模块拆分 + `check_version.py`；`v1.2.10` 为 Windows MinGW 静态链接；`v1.2.9` 为官方 FAQ 矩阵 P2-7；`v1.2.8` 为 AI 公开信息视角 P1-3；`v1.2.7` 为 P0-1/P0-2 修复） |
-| 最近 Release | https://github.com/canfengplaeir/sanguosha-mini/releases/tag/v1.2.13 （`v1.2.13` CI run `50439417746` 7/7 全绿并已发布；`v1.2.14` 由本次推送触发 CI 自动发布） |
+| 版本 | `VERSION` = `1.3.0`（AI 算法跃升：5 处 AI 瑕疵修复 + 精确贝叶斯 3 维身份信念 `computeRoleBeliefs` + 候选动作 EV 评分器 `aiPlayPhase` + 弃牌协同估值 + `sgs_selftest --bench` 量化评测，保持 `SGS_SNAPSHOT 4` 兼容；`v1.2.14` 为全量官方 FAQ 深度审计 + 控制台速查校准 + README 历史清理 P1-4 + CI Node 24 Actions & MIT `LICENSE` P2-8 + 5000 局高强度 fuzz；`v1.2.13` 为 AI 逻辑深度进化 + `ai_play.cpp` 拆分 P2-6；`v1.2.12` 为 `SGS_SNAPSHOT 4` P2-5 + 武将势力拆分） |
+| 最近 Release | https://github.com/canfengplaeir/sanguosha-mini/releases/tag/v1.2.14 （`v1.2.14` 7/7 全绿已发布；`v1.3.0` 由本次推送触发 CI 自动发布） |
 | 分支 | `main`（已推送，工作区干净） |
-| 最近已知 CI | `v1.2.13` run `50439417746` 7/7 全部 success；`v1.2.14` 升级至全 Node 24 Actions（`checkout@v7` / `upload-artifact@v7` / `download-artifact@v8` / `setup-msys2@v2`）并触发新一轮全平台构建测试与 Release |
-| 自动化测试 | `smoke_test`：**212 项检查**；`sgs_selftest --verify`：**1217 项检查**；终极 5000 局全模式高强度 fuzz（`ai` 2500 + `script` 2500，seed `20261219`）零失败零不变量违例；CTest 4/4 全过 |
+| 最近已知 CI | `v1.2.14` 7/7 全绿；`v1.3.0` 推送触发全平台构建测试与 Release |
+| 自动化测试 | `smoke_test`：**212 项检查**；`sgs_selftest --verify`：**1290 项检查**；`--bench --games 200 --mode all`（1000 局）及身份局公开贝叶斯 vs 全知对比全过；250×5 `ai`/`script` fuzz（各 1250 局，seed `20261225`）零失败零不变量违例；CTest 4/4 全过 |
 | 本地工具链 | Windows + MSYS2 MinGW-w64 `g++ 16.2.0`、`mingw32-make`、CMake 4.4.4、Ninja 1.13.2、Git 2.55、GitHub CLI 2.106（`gh auth` 已登录 `canfengplaeir`） |
 | 源码规模 | `src/` 29 个文件、`tests/` 8 个文件（新增 `tests/selftest_audit.cpp`），全部单文件 < 1400 行 |
 | 编码 | 全部源码/文档 **UTF-8（无 BOM）、LF**；Windows 运行时控制台切代码页 65001 |
@@ -77,8 +77,11 @@ ctest --test-dir build-cmake --output-on-failure     # 4 个测试：smoke_test 
 
 ```bash
 ./sgs_selftest.exe --verify
-# 1217 项检查：RNG 确定性、故障注入（确认不变量必报错）、同种子重放逐字节一致、
-# 快照→恢复→续跑逐字节等价（覆盖全部 5 模式）、各模式规则/武将/AI 策略/全量官方 FAQ 深度审计场景、输入录制回放与 ddmin 缩小
+# 1290 项检查：RNG 确定性、故障注入（确认不变量必报错）、同种子重放逐字节一致、
+# 快照→恢复→续跑逐字节等价（覆盖全部 5 模式）、各模式规则/武将/AI 策略/精确贝叶斯信念/全量官方 FAQ 深度审计场景、输入录制回放与 ddmin 缩小
+
+./sgs_selftest.exe --bench --games 200 --mode all --seed 20261300
+./sgs_selftest.exe --bench --games 200 --mode identity5 --seed 20261300 --omniscient
 
 ./sgs_selftest.exe --fuzz --games 250 --mode all --policy ai     --seed 20261225 --out failures
 ./sgs_selftest.exe --fuzz --games 250 --mode all --policy script --seed 20261225 --out failures
@@ -136,8 +139,8 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 | `src/game_sha.cpp` | 【杀】结算链路（v1.2.11 从 `game_cards.cpp` 拆出）：`shaStrike`（流离/雌雄双股剑/贯石斧/青龙偃月刀/古锭刀/寒冰剑/麒麟弓/仁王盾/藤甲等）、`useZhangba`、`collectConvertSha/useShaWithCard/useConvertSha`、`pickExtraShaTargets`（方天画戟多目标）、`useSha` |
 | `src/game_cards.cpp` | 基础牌/锦囊牌结算：`consumeHandCard`（出牌统一入口）、`useTao/useJiu/useDuel/duelLoop/useGuohe/useShunshou/useWuzhongshengyou/useNanman/useWanjian/useTaoyuan/useWugu/useJiedao/useHuogong/useDelayJudge/useTiesuo/...`；`duelLoop(src, dst, dmgCard=NULL)` 以 `DamageContextGuard` 统一每次伤害的上下文 |
 | `src/game_skills.cpp` | 武将主动技能：`useZhihengSkill/useKurouSkill/useQixiSkill/useQixiAsGuohe/useGuoseSkill/useGuoseAsLebu/useRendeSkill/useJieyinSkill/useQingnangSkill/useLijianSkill/useFanjianSkill`；主公技 `askJijiang/useJijiang/askHujia/askFactionCard`；拼点 `pindian`；身份 `assignIdentities/setLord/identityWinner`；`notifyLoseEquipment`；`aiPickGuoseCard`；剧毒/判定相关 `flipJudgeCardFor` 在 `game_core.cpp` |
-| `src/ai.h` / `src/ai.cpp` | AI 策略估值与记牌层（`ai.cpp` 856 行）：`buildUnknownPoolAll`/`buildUnknownPoolBySuitAll`、`knownOppCount`、超几何概率 `estimateResponse`/`estimateResponseAtLeast`/`prepareEstimatePool`、`weaponScoreForAI(..., multiEnemyCount)`（方天多人估值）、`aiShouldUseWuxie`（极性重构/留牌防自身乐/濒死救友）、`aiTryJiuSha`（有效杀/避白银狮子/明牌闪/斩杀线/方天&铁索）、`aiHuogongKnownSuit`（明牌必中）、拆牵/寒冰/威胁/群体锦囊评估 |
-| `src/ai_play.cpp` | AI 出牌阶段与主动技能决策（v1.2.13 从 `ai.cpp` 拆出，880 行）：`aiShouldDuel`、`aiShouldKurou`、`aiPickZhihengCards`、`aiPickQixiCard`、`aiPlayPhase`（含白银狮子回血换装、孙尚香枭姬刷牌、陆逊连营清手、诸葛连弩多杀保护、明牌火攻阈值、`aiTriedMask` 1仁德 2结姻 4青囊 8离间 16反间） |
+| `src/ai.h` / `src/ai.cpp` | AI 策略估值、贝叶斯信念与弃牌协同层（`ai.cpp` 约 1231 行）：`RoleBelief`、`computeRoleBeliefs`（精确槽位消元 + 公开 `lordStance` 似然）、`estimateRedCardProb`（华佗急救非透视公开估算）、`aiWuguScore`（多人五谷评估）、`aiCanJiuSha`/`aiTryJiuSha`、`aiDiscardCardValue`/`aiPickDiscardIndex`/`aiPickYongsiDiscard`（弃牌协同）、`buildUnknownPoolAll`/`buildUnknownPoolBySuitAll`、超几何概率、`weaponScoreForAI`、`aiShouldUseWuxie`、`aiHuogongKnownSuit` |
+| `src/ai_play.cpp` | AI 出牌阶段与主动技能决策（约 980 行）：`aiShouldDuel`、`aiShouldKurou`、`aiPickZhihengCards`、`aiPickQixiCard`、`aiPlayPhase`（v1.3.0 升级为 `AiActionKind`/`AiCandidate` 候选动作 EV 评分器：过牌换牌前置、破防先于进攻、低成本回血/多人留桃、延时锦囊叠加、安全溢出防弃、连招顺序优化） |
 | `src/snapshot.cpp` | `Game::saveSnapshot()` / `loadSnapshot(text, &error)`：文本格式 `SGS_SNAPSHOT 4`（`g`/`pflags` 行为自描述 `key=value`，经 `KvOut`/`KvIn` 集中读写与严格校验：必填键恰好一次、拒绝缺失/重复/未知键/非 key=value/非法布尔/整型越界；拒绝旧版 1/2/3 与未来版本）；加载用轻量 `Game staging(SnapshotStagingTag{})` 构建完整状态并校验，成功才整体提交（失败时原对象逐字节与 `turnBoundaryHook` 不变，成功清理旧钩子）（详见第 5.4 节） |
 | `src/main.cpp` | 主菜单循环、Windows UTF-8 代码页设置、`runAiSelfPlaySimulation` 调用 |
 | `src/simulation.h/.cpp` | AI vs AI 静默模拟，按局派生种子；支持身份局按阵营统计胜场 |

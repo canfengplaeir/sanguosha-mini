@@ -20,9 +20,10 @@ ctest --test-dir build --output-on-failure
 cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSGS_SANITIZE=ON
 cmake --build build-asan --parallel && ctest --test-dir build-asan --output-on-failure
 
-# 更大规模自检
+# 更大规模自检与量化基准
 ./sgs_selftest --fuzz --games 500 --mode all --policy ai --seed 1
 ./sgs_selftest --fuzz --games 500 --mode all --policy script --seed 1
+./sgs_selftest --bench --games 200 --mode all --seed 20261300
 ```
 
 ## 2. 目录与职责
@@ -30,12 +31,12 @@ cmake --build build-asan --parallel && ctest --test-dir build-asan --output-on-f
 | 目录 / 文件 | 说明 |
 | --- | --- |
 | `src/game_*.cpp`、`src/card.h`、`src/player.*`、`src/general*.cpp`/`general.h`、`src/mode.*` | 规则内核（纯规则，不直接读取 stdin）；其中 `src/game_sha.cpp` 专注【杀】结算与武器/防具链路，`src/game_cards.cpp` 专注基础牌与锦囊，`src/general_{shu,wu,wei,qun}.cpp` 按势力实现 27 名具名武将（`general.h` 公共接口/工厂声明，`general.cpp` 注册表/无名武将/池） |
-| `src/ai.h`、`src/ai.cpp`、`src/ai_play.cpp` | AI 策略层（牌池/概率估计、装备/无懈/酒杀/明牌估值与 `aiPlayPhase` 出牌主循环） |
+| `src/ai.h`、`src/ai.cpp`、`src/ai_play.cpp` | AI 策略层（牌池/概率估计、精确贝叶斯 3 维身份信念、装备/无懈/酒杀/明牌/弃牌协同估值与基于候选动作 EV 评分器的 `aiPlayPhase` 出牌主循环） |
 | `src/snapshot.cpp`、`src/rng.h` | 可复现性基础：快照/恢复、确定性 RNG |
 | `src/console.*`、`src/main.cpp` | 控制台交互层 |
 | `src/simulation.*` | AI 静默模拟 |
 | `tests/smoke_test.cpp` | 冒烟回归（不变量、牌堆守恒、核心规则） |
-| `tests/selftest.cpp`、`tests/selftest_common.h`、`tests/selftest_rules*.cpp`、`tests/selftest_identity.cpp`、`tests/selftest_ai.cpp`、`tests/selftest_audit.cpp` | 自检程序 `sgs_selftest`（核心/CLI + 规则/身份局/AI 策略/官方 FAQ 深度审计子套件 + 公共夹具头，verify / fuzz / replay） |
+| `tests/selftest.cpp`、`tests/selftest_common.h`、`tests/selftest_rules*.cpp`、`tests/selftest_identity.cpp`、`tests/selftest_ai.cpp`、`tests/selftest_audit.cpp` | 自检程序 `sgs_selftest`（核心/CLI + 规则/身份局/AI 策略/官方 FAQ 深度审计子套件 + 公共夹具头，verify / fuzz / bench / replay） |
 | `.github/workflows/ci.yml` | 多平台 CI（Node 24 Actions + `version_check` 版本门禁） |
 | `README.md`、`build-guide.txt`、`LICENSE` | 使用说明、更新日志、构建说明与 MIT 开源许可 |
 | `HANDOFF.md` | AI/新人交接文档（现状、架构入口、已知问题与下一步路线） |
@@ -145,7 +146,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
    - 用 `scripts/release_notes.py` 从 README 更新日志提取对应版本说明作为 Release 正文；
    - 打包并上传三平台构建产物到 GitHub Release（Windows x64 zip、Linux x86_64 tar.gz、macOS tar.gz）；
    - 若同名 Release 已存在，则覆盖更新产物与说明（`gh release upload --clobber`）。
-5. **本地自检**：`python3 scripts/release_notes.py 1.2.14` 应能输出对应版本说明，`python3 scripts/check_version.py`（可加 `--check-self` 自测）应通过（不写 `VERSION` 时重复推送 `main` 只会刷新同一版本产物，不会自动升版）。
+5. **本地自检**：`python3 scripts/release_notes.py 1.3.0` 应能输出对应版本说明，`python3 scripts/check_version.py`（可加 `--check-self` 自测）应通过（不写 `VERSION` 时重复推送 `main` 只会刷新同一版本产物，不会自动升版）。
 
 ## 5. 分支与 PR 流程
 

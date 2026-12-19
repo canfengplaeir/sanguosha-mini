@@ -1,8 +1,8 @@
 ============================================================
-三国杀极简版 正式版 1.2（v1.2.14）—— 跨平台 UTF-8 版工程包
+三国杀极简版 正式版 1.3（v1.3.0）—— 跨平台 UTF-8 版工程包
 ============================================================
 
-【当前版本概况（v1.2.14，详见 README.md 更新日志）】
+【当前版本概况（v1.3.0，详见 README.md 更新日志）】
 - 28 名注册武将（0 号占位无名武将 + 标将池 27 名具名武将：魏 7 / 蜀 8 / 吴 8 / 群 4，开局随机 5 选 1）；
 - 5 种游戏模式：1. 1v1 单挑（153 张） · 2. 无限火力（摸 3 杀不限次） · 3. 2v2 团队战（4 人 160 张） · 4. 身份局·5 人（160 张） · 5. 身份局·8 人（160 张）；
 - 军争官方 41 种牌（153 张基础 + 7 张官方坐骑）；确定性 RNG、可执行不变量、SGS_SNAPSHOT 4 键值快照与 sgs_selftest 自检；
@@ -54,7 +54,7 @@
 六、文件说明
 ------------------------------------------------------------
 - src/        规则内核（game_core / game_target / game_turn / game_play / game_sha / game_cards / game_skills）、武将（general + general_{shu,wu,wei,qun}）、模式、AI（ai / ai_play）、确定性 RNG（rng.h）、控制台、模拟、入口
-- tests/      smoke_test.cpp（冒烟回归）与 selftest.cpp + selftest_common.h + selftest_rules.cpp + selftest_rules_faq.cpp + selftest_identity.cpp + selftest_ai.cpp + selftest_audit.cpp（sgs_selftest 自检：fuzz/replay/verify）
+- tests/      smoke_test.cpp（冒烟回归）与 selftest.cpp + selftest_common.h + selftest_rules.cpp + selftest_rules_faq.cpp + selftest_identity.cpp + selftest_ai.cpp + selftest_audit.cpp（sgs_selftest 自检：verify/fuzz/bench/replay）
 - CMakeLists.txt / Makefile  多平台构建脚本（UTF-8、依赖跟踪、test/fuzz/selftest/clean，可选 ASan+UBSan）
 - .github/workflows/ci.yml   GitHub Actions（Node 24 Actions：version_check、Linux GCC/Clang + ASan/UBSan、macOS、Windows MinGW + DLL 零依赖门禁）
 - .gitignore  构建产物与失败制品忽略规则
@@ -103,3 +103,5 @@
 - v1.2.13：AI 逻辑深度进化 + ai_play.cpp 拆分（P2-6 收口）+ 800 局跨模式自对弈基准——修复方天画戟多人模式估值（weaponScoreForAI 新增 multiEnemyCount 默认参数与 aiKeepValue 保护）；新增白银狮子残血换装回血、孙尚香枭姬刷牌（保护残血关键防具与连弩）、陆逊连营最后手牌装备清手、诸葛连弩多杀保护；新增 aiTryJiuSha（先检有效杀/丈八花色/转化杀、避开白银狮子无青釭剑锁伤、结合明牌闪/斩杀线/方天多目标/铁索传导）；极性重构 aiShouldUseWuxie（修复自身判定阶段挡乐与友方反无懈冲突、留最后无懈防自身乐/兵、濒死 AOE 救友方、敌方中乐不帮无懈与反无懈）；新增 aiHuogongKnownSuit 明牌火攻必中与单花色降盲放；深化身份局内奸三阶段控场（公开人数与血量、反贼势大保主打跳反、主忠占优转压忠臣、1v1 单挑杀主）；src/ai.cpp 拆为 src/ai.cpp（856 行）+ src/ai_play.cpp（880 行）；新增 tests/selftest_ai.cpp，selftest --verify 扩展到 1066 项（+66）；800 局跨模式基准（seed 20261213：1v1 先手54.0%/2v2 蓝队59.5%/5人身份 主忠49.0% 反贼22.5% 内奸28.5%/8人身份 主忠28.5% 反贼65.5% 内奸6.0%，零卡死零崩溃）；零警告，smoke 212，CTest 4/4，250×5 ai/script fuzz 全过，objdump 零 MinGW DLL。
 
 - v1.2.14：全量官方 FAQ 深度审计 + 控制台速查校准 + README/CI/LICENSE 现代化收官 + 5000 局高强度 Fuzz——统一 resolveDyingState 按 currentTurnPlayer 座次求桃并钳制 maxHp；修复大乔【国色】置入判定区误提前询问无懈并补公开信念记录；【闪电】全员已有时绕回自身判定区末尾；【铁索连环】先解除自身横置再结算并从 currentTurnPlayer 按座次传导；吕蒙【克己】通过 TurnPhase/isInOwnPlayPhase 严格限定己方出牌阶段；许褚【裸衣】回合结束自动清理；袁术【庸肆】弃牌覆盖装备区；诸葛亮【观星】按总可用张数安全钳制；equipCard 换装先守恒再触发白银狮子/枭姬；修复司马懿【鬼才】评估日志与【天妒】存活保护；全面校准 showRuleHelp()、playPhase() 快捷键栏与武将 desc()；清理 README 过期历史与死测试名；CI Actions 升级至 Node 24（checkout@v7 / upload-artifact@v7 / download-artifact@v8 / setup-msys2@v2）；新增根目录 MIT LICENSE 并纳入打包；新增 tests/selftest_audit.cpp，selftest --verify 扩展到 1217 项（+151）；smoke 212，CTest 4/4，5000 局高强度全模式 fuzz（2500 ai + 2500 script，seed 20261219）零失败，objdump 零 MinGW DLL 与纯净 System32 PATH 复核全过。
+
+- v1.3.0：AI 算法跃升（5 处瑕疵修复 + 精确贝叶斯 3 维身份信念 + 候选动作 EV 评分器 + 弃牌协同 + --bench 量化评测）——消除华佗【急救】2 处隐藏手牌透视改为纯公开信息概率 estimateRedCardProb；修复溢出防弃 AOE 误伤与 1 血 0 杀自杀决斗；新增多人【五谷丰登】阵营收益评估 aiWuguScore；延时锦囊与大乔【国色】改为 !hasJudgeCard 允许叠加控场；优化健康缺血吃桃时机（低成本回血优先 + 多人局留 1 桃救濒危友方）；新增 RoleBelief 与 Game::computeRoleBeliefs 精确槽位消元贝叶斯后验并接入 aiHostility 与内奸控场（保持 SGS_SNAPSHOT 4 兼容，含最高嫌疑防僵局与 runLoop 兜底）；aiPlayPhase 升级为 AiActionKind/AiCandidate 统一 EV 评分器（过牌换牌前置、破防先于进攻、连招顺序优化）；新增弃牌手牌结构协同估值（aiDiscardCardValue / aiPickDiscardIndex / aiPickYongsiDiscard：连弩保杀、酒杀配对、残血桃>闪>无懈、花色多样、庸肆受伤白银狮子回血）；selftest 新增 --bench（含 --omniscient 对比开关），selftest --verify 扩展到 1290 项（+73）；1000 局全模式基准 + 身份局公开贝叶斯 vs 全知对比全过；零警告，smoke 212，CTest 4/4，250×5 ai/script fuzz 全过，objdump 零 MinGW DLL。

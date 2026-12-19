@@ -212,8 +212,8 @@ else if (knownTotal > 0 && (int)f->handCards.size() <= knownTotal) s += 12; // �
 }
 if (f->armorType() == CARD_BAGUA_ZHEN) s -= 15;
 if (f->armorType() == CARD_RENWANG_DUN) s -= 10;
-// 【AI 应对·急救/救援】残血华佗回合外红色手牌可当【桃】；孙权为主公时吴势力救援多回 1 点 → 斩杀更稳再打
-if (f->general != NULL && f->general->isJijiu() && f->hp <= 2 && hasRedHandCard(f)) s -= 20;
+// 【AI 应对·急救/救援】残血华佗回合外红色牌可当【桃】（纯公开信息概率估算，零隐藏手牌透视）；孙权为主公时吴势力救援多回 1 点 → 斩杀更稳再打
+if (f->general != NULL && f->general->isJijiu() && f->hp <= 2 && estimateRedCardProb(current, f) >= 50) s -= 20;
 if (f->general != NULL && hasJiuyuanActive(f) && f->hp <= 1) s -= 10;
 if (f->hasDefMount()) s -= 5;
 s += enemyThreat(current, f) / 5; // 【2v2】集火高威胁敌人（连弩 / 多刀武将 / 手牌多）

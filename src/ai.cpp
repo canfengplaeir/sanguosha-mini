@@ -1,6 +1,7 @@
 #include "game.h"
 #include "console.h"
 #include "ai.h"
+#include <cmath>
 using namespace std;
 
 // AI 判断对目标使用拆/顺是否划算：对方只剩残血【白银狮子】时，拆掉反而帮其回血
@@ -333,6 +334,148 @@ double prob = hypergeomAtLeastK(poolTotal, succ, sampleH, k - knownHit);
 return (int)(prob * 100.0);
 }
 
+// 纯公开信息估算目标持有红色牌（手牌或装备区）的概率（0~100），用于应对华佗【急救】且零手牌透视：
+// 1) 目标装备区有红牌或 observer 明牌记忆中确知目标持有红牌 → 100；
+// 2) 否则从未知牌池（扣除已公开牌与明牌记忆）按红桃+方块张数与目标未知手牌数做超几何估算。
+int Game::estimateRedCardProb(Player* observer, Player* target) {
+    if (target == NULL || target->isDead) return 0;
+    if (observer == target) return hasRedHandCard(target) ? 100 : 0;
+    if ((target->hasWeapon() && target->weapon->red)
+        || (target->hasArmor() && target->armor->red)
+        || (target->hasOffMount() && target->offMount->red)
+        || (target->hasDefMount() && target->defMount->red)) {
+        return 100;
+    }
+    int knownTargetTotal = 0;
+    int suitPool[4] = { 0, 0, 0, 0 };
+    int poolTotal = 0;
+    if (observer != NULL) {
+        buildUnknownPoolBySuitAll(observer, seatOrder, discardPile, deckWithMounts, suitPool, poolTotal);
+        for (size_t i = 0; i < observer->knownOppHand.size(); ++i) {
+            const Card& kc = observer->knownOppHand[i];
+            Player* owner = (i < observer->knownOppOwner.size()) ? observer->knownOppOwner[i] : NULL;
+            if (owner == target) {
+                ++knownTargetTotal;
+                if (kc.red) return 100;
+            }
+            if (kc.suit >= 0 && kc.suit < 4 && suitPool[kc.suit] > 0) {
+                suitPool[kc.suit]--;
+                if (poolTotal > 0) poolTotal--;
+            }
+        }
+    } else {
+        for (int i = 0; i < DECK_SIZE; ++i) suitPool[DECK[i].suit]++;
+        if (deckWithMounts) {
+            for (int i = 0; i < MOUNT_DECK_SIZE; ++i) suitPool[MOUNT_DECK[i].suit]++;
+        }
+        for (int s = 0; s < 4; ++s) poolTotal += suitPool[s];
+    }
+    int handH = (int)target->handCards.size();
+    int unknownH = handH - knownTargetTotal;
+    if (unknownH <= 0 || poolTotal <= 0) return 0;
+    int redInPool = suitPool[SUIT_HEART] + suitPool[SUIT_DIAMOND];
+    if (redInPool <= 0) return 0;
+    int sample = min(unknownH, poolTotal);
+    double prob = hypergeomAtLeastOne(poolTotal, redInPool, sample);
+    int pct = (int)(prob * 100.0 + 0.5);
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    return pct;
+}
+
+// ==================== 身份局精确贝叶斯 3 维身份信念（v1.3.0） ====================
+// 严格基于公开信息（主公、已阵亡揭示身份、观察者自身身份、公开 lordStance）与剩余槽位精确枚举：
+// · 5 人局非主公槽位 (1忠, 2反, 1内)；8 人局非主公槽位 (2忠, 4反, 1内)；其余人数同 assignIdentities；
+// · 扣减已知身份（阵亡揭示 + 观察者自身）得到剩余未知槽位 (remLoyal, remRebel, remRenegade)；
+// · 对每个存活未知角色按 s = clamp(lordStance / 20.0, -4, 4) 计算正似然权重：
+//     wLoyal = exp(s), wRebel = exp(-s), wRenegade = exp(-0.35 * |s|) * 0.85；
+// · 递归精确枚举全部剩余合法角色分配并归一化得到边际后验概率，零近似、微秒级、100% 确定性。
+std::vector<RoleBelief> Game::computeRoleBeliefs(const Player* observer) const {
+    int n = (int)seatOrder.size();
+    std::vector<RoleBelief> res((size_t)n, RoleBelief{ 0.0, 0.0, 0.0 });
+    if (n <= 0) return res;
+    int remLoyal = 1, remRebel = 1, remRenegade = 0;
+    if (n == 2) { remLoyal = 0; remRebel = 1; remRenegade = 0; }
+    else if (n == 3) { remLoyal = 1; remRebel = 1; remRenegade = 0; }
+    else if (n == 4) { remLoyal = 1; remRebel = 1; remRenegade = 1; }
+    else if (n == 5) { remLoyal = 1; remRebel = 2; remRenegade = 1; }
+    else if (n == 8) { remLoyal = 2; remRebel = 4; remRenegade = 1; }
+    else {
+        remRenegade = (n >= 4) ? 1 : 0;
+        remLoyal = 1;
+        remRebel = n - 1 - remLoyal - remRenegade;
+        if (remRebel < 1) { remRebel = 1; remLoyal = n - 2 - remRenegade; if (remLoyal < 0) remLoyal = 0; }
+    }
+    std::vector<int> unknownSeats;
+    for (int i = 0; i < n; ++i) {
+        const Player* p = seatOrder[i];
+        if (p == NULL) continue;
+        bool isLordSeat = (p->isLord || p == lordPlayer || p->identity == ID_LORD);
+        if (isLordSeat) {
+            res[i] = RoleBelief{ 1.0, 0.0, 0.0 };
+            continue;
+        }
+        // 已阵亡角色（身份已公开揭示）或观察者自身（已知自己身份）直接固定并扣减槽位
+        if (p->isDead || p == observer) {
+            if (p->identity == ID_LOYALIST) { res[i] = RoleBelief{ 1.0, 0.0, 0.0 }; --remLoyal; }
+            else if (p->identity == ID_REBEL) { res[i] = RoleBelief{ 0.0, 1.0, 0.0 }; --remRebel; }
+            else if (p->identity == ID_RENEGADE) { res[i] = RoleBelief{ 0.0, 0.0, 1.0 }; --remRenegade; }
+            continue;
+        }
+        unknownSeats.push_back(i);
+    }
+    int U = (int)unknownSeats.size();
+    if (U == 0) return res;
+    std::vector<double> wL((size_t)U), wR((size_t)U), wN((size_t)U);
+    for (int k = 0; k < U; ++k) {
+        const Player* p = seatOrder[unknownSeats[k]];
+        double s = (double)p->lordStance / 20.0;
+        if (s > 4.0) s = 4.0;
+        if (s < -4.0) s = -4.0;
+        wL[k] = std::exp(s);
+        wR[k] = std::exp(-s);
+        wN[k] = std::exp(-0.35 * std::fabs(s)) * 0.85;
+    }
+    if (remLoyal >= 0 && remRebel >= 0 && remRenegade >= 0 && remLoyal + remRebel + remRenegade == U) {
+        std::vector<double> sumL((size_t)U, 0.0), sumR((size_t)U, 0.0), sumN((size_t)U, 0.0);
+        std::vector<int> assign((size_t)U, 0);
+        double totalW = 0.0;
+        std::function<void(int, int, int, int, double)> dfs =
+            [&](int pos, int rL, int rR, int rN, double prod) {
+                if (pos == U) {
+                    totalW += prod;
+                    for (int k = 0; k < U; ++k) {
+                        if (assign[k] == 0) sumL[k] += prod;
+                        else if (assign[k] == 1) sumR[k] += prod;
+                        else sumN[k] += prod;
+                    }
+                    return;
+                }
+                if (rL > 0) { assign[pos] = 0; dfs(pos + 1, rL - 1, rR, rN, prod * wL[pos]); }
+                if (rR > 0) { assign[pos] = 1; dfs(pos + 1, rL, rR - 1, rN, prod * wR[pos]); }
+                if (rN > 0) { assign[pos] = 2; dfs(pos + 1, rL, rR, rN - 1, prod * wN[pos]); }
+            };
+        dfs(0, remLoyal, remRebel, remRenegade, 1.0);
+        if (totalW > 0.0) {
+            for (int k = 0; k < U; ++k) {
+                res[unknownSeats[k]] = RoleBelief{ sumL[k] / totalW, sumR[k] / totalW, sumN[k] / totalW };
+            }
+            return res;
+        }
+    }
+    // 兜底（仅用于非标准测试构造）：独立归一化似然，仅允许剩余槽位 > 0 的身份
+    bool allowL = (remLoyal > 0), allowR = (remRebel > 0), allowN = (remRenegade > 0);
+    if (!allowL && !allowR && !allowN) { allowL = allowR = allowN = true; }
+    for (int k = 0; k < U; ++k) {
+        double a = allowL ? wL[k] : 0.0;
+        double b = allowR ? wR[k] : 0.0;
+        double c = allowN ? wN[k] : 0.0;
+        double tot = a + b + c;
+        if (tot > 0.0) res[unknownSeats[k]] = RoleBelief{ a / tot, b / tot, c / tot };
+    }
+    return res;
+}
+
 // ==================== AI 拆 / 牵 / 寒冰剑：官方规则 + 记牌器 ====================
 // 用全局记牌器估算"随机拆/牵对手一张手牌"的期望价值（对手手牌对 AI 不可见）
 int Game::aiHandExpectedValue(Player* target, bool toThief, Player* thief, int &poolTotal) {
@@ -473,6 +616,96 @@ cout << "AI 记牌(寒冰剑)：造成 " << realDmg << " 点伤害收益 " << dm
 << "（对手手里有【桃】概率 " << pTao << "%）；弃对手两张牌期望收益 " << disrupt
 << "（" << first << " + " << second << "）。" << endl;
 return disrupt > dmgScore;
+}
+
+// ==================== 【酒】与斩杀线决策（v1.2.13 / v1.3.0 评估与执行解耦） ====================
+// 仅评估是否值得对 opponent 发动【酒杀】（无任何输出或状态副作用，供 EV 动作评分器使用）
+bool Game::aiCanJiuSha(Player* current, Player* opponent, int pShan, int glRisk, int* outBonus) {
+    if (outBonus != NULL) *outBonus = 0;
+    if (current == NULL || opponent == NULL || current->isDead || opponent->isDead) return false;
+    if (kongchengBlocks(opponent)) return false;
+    if (current->hasUsedJiu || current->findCard(CARD_JIU) == -1) return false;
+    if (current->weaponType() != CARD_ZHUGE_LIANNU && current->shaUsedCount >= shaLimitFor(current)) return false;
+    if (!inShaRange(current, opponent)) return false;
+    auto hasConvertForJiu = [&]() -> bool {
+        if (current->general == NULL || current->general->convertTag().empty()) return false;
+        if (aiPickConvertShaIndex(current, opponent) != -1) return true;
+        if (!current->general->canConvertFromEquip()) return false;
+        int hs2 = (int)current->handCards.size();
+        int totalOwn = ownCardCount(current);
+        for (int r = hs2; r < totalOwn; ++r) {
+            Card c;
+            if (!ownCardAt(current, r, c)) continue;
+            if (c.type == CARD_SHA || !current->general->canActAsSha(c)) continue;
+            Card v(CARD_SHA, c.suit, c.point, ELEM_NONE);
+            bool usingW = (current->hasWeapon() && r == hs2);
+            if (usingW && current->weaponType() == CARD_ZHUQUE && opponent->armorType() == CARD_TENGJIA) continue;
+            if (!shaCardEffective(current, opponent, v)) continue;
+            if (distanceBetween(current, opponent) > attackRangeIfUseOwnCard(current, r)) continue;
+            return true;
+        }
+        return false;
+    };
+    int realShaIdx = findEffectiveShaIndex(current, opponent);
+    bool hasRealSha = (realShaIdx != -1);
+    bool zhangbaJiuOk = false;
+    if (!hasRealSha && current->weaponType() == CARD_ZHANGBA_MAO
+        && (int)current->handCards.size() >= 3 && opponent->armorType() != CARD_TENGJIA) {
+        if (opponent->armorType() != CARD_RENWANG_DUN) {
+            zhangbaJiuOk = true;
+        } else {
+            int jiuIdx = current->findCard(CARD_JIU);
+            for (size_t k = 0; k < current->handCards.size(); ++k) {
+                if ((int)k == jiuIdx) continue;
+                if (current->handCards[k].red) { zhangbaJiuOk = true; break; }
+            }
+        }
+    }
+    if (!hasRealSha && !zhangbaJiuOk && !hasConvertForJiu()) return false;
+    bool ignoresArmor = (current->weaponType() == CARD_QINGGANG);
+    if (opponent->armorType() == CARD_BAIYIN_SHI && !ignoresArmor) return false;
+    bool elemSha = false;
+    if (hasRealSha && realShaIdx >= 0 && realShaIdx < (int)current->handCards.size()) {
+        const Card& sc = current->handCards[realShaIdx];
+        if (sc.attr != ELEM_NONE) elemSha = true;
+        if (sc.attr == ELEM_NONE && current->weaponType() == CARD_ZHUQUE && opponent->armorType() == CARD_TENGJIA) elemSha = true;
+    }
+    bool chainedOtherFoe = false;
+    if (elemSha && opponent->chained) {
+        for (size_t k = 0; k < seatOrder.size(); ++k) {
+            Player* q = seatOrder[k];
+            if (q == NULL || q->isDead || q == current || q == opponent) continue;
+            if (q->chained && aiIsFoe(current, q) && q->armorType() != CARD_BAIYIN_SHI) { chainedOtherFoe = true; break; }
+        }
+    }
+    int jiuThreshold = (opponent->armorType() == CARD_BAGUA_ZHEN) ? 60 : 40;
+    int knownTotal = 0;
+    int knownShan = knownOppCount(current, CARD_SHAN, knownTotal, opponent);
+    bool liegongSure = (current->general != NULL && current->general->name() == "黄忠"
+        && ((int)opponent->handCards.size() >= current->hp || (int)opponent->handCards.size() <= attackRange(current)));
+    bool hasShanBreak = (current->weaponType() == CARD_GUANSHI_FU && totalDiscardable(current) >= 3)
+        || liegongSure
+        || (current->general != NULL && (current->general->isWushuang() || current->general->name() == "马超"));
+    if (knownShan > 0 && !hasShanBreak) jiuThreshold = max(5, jiuThreshold - 25);
+    int luoyiBonus = (current->general != NULL && current->general->isLuoyi() && current->luoyiActive) ? 1 : 0;
+    int jiuDmg = 2 + luoyiBonus;
+    int bonus = 0;
+    if (opponent->hp <= jiuDmg) { jiuThreshold += 35; bonus += 4; }
+    if (opponent->handCards.empty()) { jiuThreshold += 25; bonus += 2; }
+    if (hasRealSha && current->weaponType() == CARD_FANGTIAN && (int)current->handCards.size() == 2) {
+        std::vector<Player*> cands = legalTargets(current, CARD_SHA);
+        int foeTargets = 0;
+        for (size_t k = 0; k < cands.size(); ++k) {
+            if (cands[k] != NULL && !cands[k]->isDead && (!isMultiPlayerMode() || aiIsFoe(current, cands[k]))) ++foeTargets;
+        }
+        if (foeTargets >= 2) { jiuThreshold += 30; bonus += 3; }
+    }
+    if (elemSha && opponent->chained && chainedOtherFoe) { jiuThreshold += 25; bonus += 3; }
+    if (current->weaponType() == CARD_GUANSHI_FU && totalDiscardable(current) >= 3) jiuThreshold += 25;
+    if (liegongSure) jiuThreshold = 100;
+    if (pShan > jiuThreshold || glRisk >= 55) return false;
+    if (outBonus != NULL) *outBonus = bonus;
+    return true;
 }
 
 // ==================== 【酒】与斩杀线决策（v1.2.13） ====================
@@ -853,4 +1086,146 @@ else if (aiIsAlly(current, q)) continue;
 if (q->weaponType() == w) return true;
 }
 return false;
+}
+
+// ==================== 【五谷丰登】多人局阵营收益评估（v1.3.0） ====================
+// 1v1 自己先挑最赚（高正分）；2v2 / 身份局综合公开友方数（含自己）vs 敌方权重（结合 aiHostility）：
+// 若己方明显人数劣势（netDiff <= -1.0）且非残血急需找桃、非手牌溢出，则返回 0 不白给敌方送牌。
+int Game::aiWuguScore(Player* current, bool isOverflow) {
+    if (current == NULL || current->isDead) return 0;
+    if (!isMultiPlayerMode()) return 104;
+    double allyWeight = 1.0; // 包含自己
+    double foeWeight = 0.0;
+    for (size_t i = 0; i < seatOrder.size(); ++i) {
+        Player* q = seatOrder[i];
+        if (q == NULL || q->isDead || q == current) continue;
+        int h = aiHostility(current, q);
+        if (h < 0) allyWeight += (double)(-h) / 100.0;
+        else if (h > 0) foeWeight += (double)h / 100.0;
+        else foeWeight += 0.55; // 身份未明者保守计入潜在资敌权重
+    }
+    double netDiff = allyWeight - foeWeight;
+    bool desperateLowHp = (current->hp <= 1 && current->findCard(CARD_TAO) == -1);
+    if (netDiff <= -1.0) {
+        if (desperateLowHp) return 86;
+        if (isOverflow && netDiff >= -1.5) return 24;
+        return 0; // 敌众我寡且不缺命不溢出：绝不白开五谷给敌方送牌
+    }
+    int score = 96 + (int)(netDiff * 10.0);
+    if (score < 84) score = 84;
+    if (score > 108) score = 108;
+    return score;
+}
+
+// ==================== 弃牌阶段手牌结构协同估值（v1.3.0） ====================
+// 上下文感知的动态弃牌估值（分数越高越保留，越低越先弃置）：
+// 1) 诸葛连弩 / 咆哮 / 无限火力多杀时大幅提高【杀】保留价值；
+// 2) 手中有可用【杀】时保留 1 张【酒】配对；无【杀】且非 1 血时优先丢【酒】；
+// 3) 残血（hp <= 2）严格保证【桃】>【闪】>【无懈】；
+// 4) 保持 2~3 种花色多样性防【火攻】/【反间】压制，同类重复牌优先弃冗余花色；
+// 5) 兼顾华佗红牌急救 / 甄姬黑牌倾国 / 赵云龙胆防身等武将协同。
+int Game::aiDiscardCardValue(Player* current, int handIdx) {
+    if (current == NULL || handIdx < 0 || handIdx >= (int)current->handCards.size()) return 0;
+    const Card& c = current->handCards[handIdx];
+    int v = aiKeepValue(current, c.type);
+    int shaCnt = 0, shanCnt = 0, jiuCnt = 0, sameTypeCnt = 0;
+    int suitCnt[4] = { 0, 0, 0, 0 };
+    for (size_t i = 0; i < current->handCards.size(); ++i) {
+        const Card& hc = current->handCards[i];
+        if (hc.type == CARD_SHA) ++shaCnt;
+        else if (hc.type == CARD_SHAN) ++shanCnt;
+        else if (hc.type == CARD_JIU) ++jiuCnt;
+        if (hc.type == c.type) ++sameTypeCnt;
+        if (hc.suit >= 0 && hc.suit < 4) suitCnt[hc.suit]++;
+    }
+    int distinctSuits = 0;
+    for (int s = 0; s < 4; ++s) if (suitCnt[s] > 0) ++distinctSuits;
+    bool multiSha = (current->weaponType() == CARD_ZHUGE_LIANNU)
+        || (current->general != NULL && current->general->shaLimit() > 1)
+        || (mode != NULL && mode->shaLimit() > 1);
+    bool hasSha = (shaCnt > 0) || (current->weaponType() == CARD_ZHANGBA_MAO && (int)current->handCards.size() >= 3);
+
+    // 1) 诸葛连弩 / 咆哮多杀协同
+    if (c.type == CARD_SHA) {
+        if (multiSha) v += 32;
+        else if (shaCnt >= 3) v -= 12;
+    }
+    // 2) 酒杀配对（有杀留 1 张酒，无杀非濒死优先丢酒）
+    if (c.type == CARD_JIU) {
+        if (current->hp <= 1) {
+            v += 35; // 1 血时酒可濒死自救
+        } else if (hasSha) {
+            if (jiuCnt == 1) v += 22;
+            else v -= 18; // 多余的酒优先弃掉
+        } else {
+            v -= 22;
+        }
+    }
+    // 3) 残血（hp <= 2）严格层级：桃 > 闪 > 无懈
+    if (current->hp <= 2) {
+        if (c.type == CARD_TAO) v += 120;
+        else if (c.type == CARD_SHAN) v += 80;
+        else if (c.type == CARD_WUXIE) v += 55;
+        else if (c.type == CARD_JIU && current->hp == 1) v += 25;
+    } else if (c.type == CARD_SHAN && shanCnt >= 3) {
+        v -= 10; // 健康时超过 2 张闪适当降权，避免挤占进攻协同
+    }
+    // 4) 花色多样性与同类冗余去重
+    if (c.suit >= 0 && c.suit < 4) {
+        if (suitCnt[c.suit] == 1 && distinctSuits <= 3) v += 6;
+        else if (suitCnt[c.suit] >= 3) v -= 5 * (suitCnt[c.suit] - 2);
+    }
+    if (sameTypeCnt >= 2 && c.type != CARD_TAO && c.type != CARD_SHAN && c.type != CARD_WUXIE
+        && !(multiSha && c.type == CARD_SHA)) {
+        v -= 6;
+    }
+    // 5) 武将特色防身协同
+    if (current->general != NULL) {
+        if (current->general->isJijiu() && c.red) v += (current->hp <= 2 ? 30 : 16);
+        if (current->general->isQingguo() && !c.red) v += (current->hp <= 2 ? 25 : 12);
+        if (current->general->convertTag() == "龙胆" && c.type == CARD_SHA && current->hp <= 2) v += 45;
+        if (current->general->convertTag() == "武圣" && multiSha && c.red) v += 14;
+    }
+    return v;
+}
+
+int Game::aiPickDiscardIndex(Player* current) {
+    if (current == NULL || current->handCards.empty()) return -1;
+    int discardIdx = 0;
+    int lowest = 1000000;
+    for (size_t i = 0; i < current->handCards.size(); ++i) {
+        int v = aiDiscardCardValue(current, (int)i);
+        if (v < lowest) { lowest = v; discardIdx = (int)i; }
+    }
+    return discardIdx;
+}
+
+// 袁术【庸肆】弃牌选择（在手牌与装备区之间综合取舍）：
+// · 受伤装备【白银狮子】优先借庸肆弃置白嫖回 1 血；
+// · 对手装备【古锭刀】且手牌仅剩 1 张但有装备可弃时，保护最后一张手牌避免空手挨刀。
+int Game::aiPickYongsiDiscard(Player* current) {
+    if (current == NULL || ownCardCount(current) <= 0) return -1;
+    bool guardLastHand = enemyHasWeapon(current, CARD_GUDING_DAO)
+        && current->handCards.size() == 1
+        && ownCardCount(current) > 1;
+    int bestR = 0;
+    int lowest = 1000000;
+    for (size_t i = 0; i < current->handCards.size(); ++i) {
+        int v = aiDiscardCardValue(current, (int)i);
+        if (guardLastHand) v += 45;
+        if (v < lowest) { lowest = v; bestR = (int)i; }
+    }
+    const std::optional<Card>* eqSlots[4] = { &current->weapon, &current->armor, &current->offMount, &current->defMount };
+    for (int s = 0; s < 4; ++s) {
+        if (!eqSlots[s]->has_value()) continue;
+        const Card& ec = **eqSlots[s];
+        int v = aiEquippedCardKeepValue(current, s, ec);
+        if (s == 1 && ec.type == CARD_BAIYIN_SHI && current->hp < current->maxHp) {
+            v = (current->hp <= 2) ? -80 : -40; // 受伤白银狮子借庸肆弃置白嫖回血！
+        } else if (s == 1 && current->hp <= 2) {
+            v += 25; // 残血保护防具
+        }
+        if (v < lowest) { lowest = v; bestR = equipZoneIndex(current, s); }
+    }
+    return bestR;
 }
