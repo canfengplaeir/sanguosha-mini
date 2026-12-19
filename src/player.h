@@ -63,7 +63,7 @@ std::vector<Card> knownOppHand;
 std::vector<Player*> knownOppOwner;
 bool hasUsedJiu;
 bool isJiuActive;
-bool luoyiActive; // 【许褚·裸衣】：本回合【杀】/【决斗】伤害+1（持续到下回合开始）
+bool luoyiActive; // 【许褚·裸衣】：本回合【杀】/【决斗】伤害+1（本回合结束时清理）
 // ==================== 身份 / 主公（为身份局铺路）====================
 Identity identity; // 身份：普通模式为 ID_NONE；身份局为主公/忠臣/反贼/内奸
 bool isLord;       // 是否为主公（主公体力上限 +1，且拥有对应主公技）

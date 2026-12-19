@@ -14,7 +14,7 @@ virtual std::string name() const { return "孙权"; }
 virtual int faction() const { return 3; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("制衡"); return v; }
-virtual std::string desc() const { return "制衡：出牌阶段限一次，你可以弃置任意张手牌，然后摸等量的牌（快捷键 c）"; }
+virtual std::string desc() const { return "制衡：出牌阶段限一次，你可以弃置任意张牌（手牌或装备区），然后摸等量的牌（快捷键 c）"; }
 virtual bool isZhiheng() const { return true; }
 virtual bool hasJiuyuan() const { return true; } // 主公技【救援】
 virtual int aiThreatMod() const { return 6; } // 制衡过牌，持续威胁高
@@ -30,7 +30,7 @@ virtual std::string name() const { return "甘宁"; }
 virtual int faction() const { return 3; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("奇袭"); return v; }
-virtual std::string desc() const { return "奇袭：你可以将一张黑色手牌当【过河拆桥】使用（快捷键 q）"; }
+virtual std::string desc() const { return "奇袭：你可以将一张黑色牌（手牌或装备区）当【过河拆桥】使用（快捷键 q）"; }
 virtual bool isQixi() const { return true; }
 virtual int aiThreatMod() const { return 4; } // 奇袭持续拆牌
 virtual std::string activeSkillKey() const { return "q"; }
@@ -74,7 +74,7 @@ virtual std::string name() const { return "大乔"; }
 virtual int faction() const { return 3; }
 virtual int maxHp() const { return 3; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("国色"); v.push_back("流离"); return v; }
-virtual std::string desc() const { return "国色：你可以将一张方块手牌当【乐不思蜀】使用（快捷键 g）；流离：当你成为【杀】的目标时，你可以弃置一张牌，将此【杀】转移给你攻击范围内的一名其他角色（不能是此【杀】的使用者）"; }
+virtual std::string desc() const { return "国色：你可以将一张方块牌（手牌或装备区）当【乐不思蜀】使用（快捷键 g）；流离：当你成为【杀】的目标时，你可以弃置一张牌，将此【杀】转移给你攻击范围内的一名其他角色（不能是此【杀】的使用者）"; }
 virtual bool hasGuose() const { return true; }
 virtual bool hasLiuli() const { return true; }
 virtual bool isFemale() const { return true; }

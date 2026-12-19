@@ -88,6 +88,7 @@ return gain;
 }
 
 void Game::resolveDyingState(Player* dyingPlayer) {
+if (dyingPlayer == NULL || dyingPlayer->isDead) return;
 cout << "\n【濒死状态】" << dyingPlayer->name << " 体力值为 " << dyingPlayer->hp
 << "，进入濒死结算！" << endl;
 Player* dyingOther = otherPlayer(dyingPlayer);
@@ -95,26 +96,34 @@ if (dyingPlayer->general != NULL && dyingPlayer->general->onDying(dyingPlayer, d
 cout << "  [" << dyingPlayer->generalName() << "] 技能接管了濒死结算。" << endl;
 if (dyingPlayer->hp > 0) return;
 }
-cout << ">> 阶段一：" << dyingPlayer->name << " 尝试自救..." << endl;
+cout << ">> 开始按座次顺序求桃救援..." << endl;
+// 官方规则：从当前回合角色开始，按逆时针（座次）顺序依次询问所有存活角色；
+// 轮到濒死角色本人时可用【桃】【酒】或【急救】（回合外红牌当桃）自救，轮到其他角色时可用【桃】或【急救】救援。
+vector<Player*> order = alivePlayersInOrder(currentTurnPlayer != NULL ? currentTurnPlayer : dyingPlayer);
+bool rescuedBySelf = false;
+for (size_t i = 0; i < order.size() && dyingPlayer->hp <= 0; ++i) {
+Player* actor = order[i];
+if (actor == NULL || actor->isDead) continue;
+if (actor == dyingPlayer) {
 while (dyingPlayer->hp <= 0) {
 bool used = false;
 if (dyingPlayer->isAI) {
 if (dyingPlayer->findCard(CARD_TAO) != -1) {
 cout << "AI " << dyingPlayer->name << " 使用【桃】自救。" << endl;
 dyingPlayer->removeCard(CARD_TAO);
-dyingPlayer->hp += 1;
+dyingPlayer->hp = min(dyingPlayer->hp + 1, dyingPlayer->maxHp);
 used = true;
 } else if (dyingPlayer->findCard(CARD_JIU) != -1) {
 cout << "AI " << dyingPlayer->name << " 使用【酒】自救。" << endl;
 dyingPlayer->removeCard(CARD_JIU);
-dyingPlayer->hp += 1;
+dyingPlayer->hp = min(dyingPlayer->hp + 1, dyingPlayer->maxHp);
 used = true;
 } else if (canUseJijiu(this, dyingPlayer)) {
-// 【华佗·急救】回合外可用红色手牌当【桃】自救
+// 【华佗·急救】回合外可用红色牌（手牌或装备区）当【桃】自救
 int ri = pickJijiuRedCard(dyingPlayer);
 if (ri >= 0) {
 Card rc = takeOwnCardAt(dyingPlayer, ri, true);
-dyingPlayer->hp += 1;
+dyingPlayer->hp = min(dyingPlayer->hp + 1, dyingPlayer->maxHp);
 cout << "AI " << dyingPlayer->name << " 发动【急救】，将" << cardLabel(rc) << "当【桃】使用自救。" << endl;
 used = true;
 }
@@ -135,21 +144,21 @@ if (choice == 1) {
 int ti = playerPickTypeCard(dyingPlayer, CARD_TAO, "  请选择要使用的【桃】:", true);
 if (ti != -1) {
 dyingPlayer->takeHandCardAt(ti, true);
-dyingPlayer->hp += 1;
+dyingPlayer->hp = min(dyingPlayer->hp + 1, dyingPlayer->maxHp);
 used = true;
 } else cout << "  没有【桃】或已取消。" << endl;
 } else if (choice == 2) {
 int ji = playerPickTypeCard(dyingPlayer, CARD_JIU, "  请选择要使用的【酒】:", true);
 if (ji != -1) {
 dyingPlayer->takeHandCardAt(ji, true);
-dyingPlayer->hp += 1;
+dyingPlayer->hp = min(dyingPlayer->hp + 1, dyingPlayer->maxHp);
 used = true;
 } else cout << "  没有【酒】或已取消。" << endl;
 } else if (choice == 3 && jj) {
 int ci = playerPickRedOwnCard(dyingPlayer, "  请选择一张红色牌当【桃】使用（【急救】）:");
 if (ci != -1) {
 Card rc = takeOwnCardAt(dyingPlayer, ci, true);
-dyingPlayer->hp += 1;
+dyingPlayer->hp = min(dyingPlayer->hp + 1, dyingPlayer->maxHp);
 used = true;
 cout << "  " << dyingPlayer->name << " 发动【急救】，将" << cardLabel(rc) << "当【桃】使用。" << endl;
 } else cout << "  取消自救。" << endl;
@@ -159,23 +168,10 @@ break; // choice==0 放弃自救
 }
 if (!used) break;
 }
-if (dyingPlayer->hp > 0) {
-cout << dyingPlayer->name << " 成功自救！" << endl;
-return;
+if (dyingPlayer->hp > 0) rescuedBySelf = true;
+continue;
 }
-cout << ">> 阶段二：开始求桃救援..." << endl;
-// 1v1：只有对手；2v2 / 身份局：按行动顺序（从当前回合角色开始）依次询问所有其他存活角色
-vector<Player*> helpers;
-if (!isMultiPlayerMode()) {
-Player* o = otherPlayer(dyingPlayer);
-if (o != NULL) helpers.push_back(o);
-} else {
-vector<Player*> order = alivePlayersInOrder(currentTurnPlayer != NULL ? currentTurnPlayer : dyingPlayer);
-for (size_t i = 0; i < order.size(); ++i) if (order[i] != dyingPlayer) helpers.push_back(order[i]);
-}
-for (size_t i = 0; i < helpers.size() && dyingPlayer->hp <= 0; ++i) {
-Player* other = helpers[i];
-if (other == NULL || other->isDead) continue;
+Player* other = actor;
 bool hasTao = other->findCard(CARD_TAO) != -1;
 bool canJj = canUseJijiu(this, other);
 if (!hasTao && !canJj) {
@@ -189,7 +185,7 @@ while (dyingPlayer->hp <= 0) {
 int gain = rescueHealAmount(other, dyingPlayer);
 if (other->findCard(CARD_TAO) != -1) {
 other->removeCard(CARD_TAO);
-dyingPlayer->hp += gain;
+dyingPlayer->hp = min(dyingPlayer->hp + gain, dyingPlayer->maxHp);
 recordPublicAction(other, dyingPlayer, 10); // 公开救援 → 站边偏向被救者
 cout << "  AI " << other->name << " 用【桃】救援 " << dyingPlayer->name
 << "（回复 " << gain << " 点，濒死者体力 " << dyingPlayer->hp << "）。" << endl;
@@ -197,7 +193,7 @@ cout << "  AI " << other->name << " 用【桃】救援 " << dyingPlayer->name
 int ri = pickJijiuRedCard(other);
 if (ri < 0) break;
 Card rc = takeOwnCardAt(other, ri, true);
-dyingPlayer->hp += gain;
+dyingPlayer->hp = min(dyingPlayer->hp + gain, dyingPlayer->maxHp);
 recordPublicAction(other, dyingPlayer, 10);
 cout << "  AI " << other->name << " 发动【急救】，将" << cardLabel(rc) << "当【桃】救援 "
 << dyingPlayer->name << "（回复 " << gain << " 点，濒死者体力 " << dyingPlayer->hp << "）。" << endl;
@@ -215,7 +211,7 @@ if (dyingPlayer->hp == before) break; // 玩家放弃
 }
 }
 }
-if (dyingPlayer->hp > 0) cout << dyingPlayer->name << " 被成功救援！" << endl;
+if (dyingPlayer->hp > 0) cout << dyingPlayer->name << (rescuedBySelf ? " 成功自救！" : " 被成功救援！") << endl;
 else handleDeath(dyingPlayer);
 }
 
@@ -227,7 +223,7 @@ if (aiIsAlly(rescuer, dyingPlayer)) {
 int gain = rescueHealAmount(rescuer, dyingPlayer);
 if (rescuer->findCard(CARD_TAO) != -1) {
 rescuer->removeCard(CARD_TAO);
-dyingPlayer->hp += gain;
+dyingPlayer->hp = min(dyingPlayer->hp + gain, dyingPlayer->maxHp);
 recordPublicAction(rescuer, dyingPlayer, 10);
 cout << "  AI " << rescuer->name << " 用【桃】救援 " << dyingPlayer->name << "（回复 " << gain << " 点）。" << endl;
 return;
@@ -236,7 +232,7 @@ if (canJj) {
 int ri = pickJijiuRedCard(rescuer);
 if (ri >= 0) {
 Card rc = takeOwnCardAt(rescuer, ri, true);
-dyingPlayer->hp += gain;
+dyingPlayer->hp = min(dyingPlayer->hp + gain, dyingPlayer->maxHp);
 recordPublicAction(rescuer, dyingPlayer, 10);
 cout << "  AI " << rescuer->name << " 发动【急救】，将" << cardLabel(rc) << "当【桃】救援 " << dyingPlayer->name
 << "（回复 " << gain << " 点）。" << endl;
@@ -265,7 +261,7 @@ return;
 }
 rescuer->takeHandCardAt(ti, true);
 int gain = rescueHealAmount(rescuer, dyingPlayer);
-dyingPlayer->hp += gain;
+dyingPlayer->hp = min(dyingPlayer->hp + gain, dyingPlayer->maxHp);
 recordPublicAction(rescuer, dyingPlayer, 10);
 } else if (choice == 2 && canJj) {
 int ci = playerPickRedOwnCard(rescuer, "  请选择一张红色牌当【桃】使用（【急救】）:");
@@ -275,15 +271,24 @@ return;
 }
 Card rc = takeOwnCardAt(rescuer, ci, true);
 int gain = rescueHealAmount(rescuer, dyingPlayer);
-dyingPlayer->hp += gain;
+dyingPlayer->hp = min(dyingPlayer->hp + gain, dyingPlayer->maxHp);
 recordPublicAction(rescuer, dyingPlayer, 10);
 cout << "  " << rescuer->name << " 发动【急救】，将" << cardLabel(rc) << "当【桃】使用。" << endl;
 }
 }
 }
 
+// RAII 阶段守卫：确保 startTurn 任意提前返回路径都会将 currentPhase 恢复为 PHASE_NONE
+struct TurnPhaseGuard {
+Game* g;
+explicit TurnPhaseGuard(Game* game) : g(game) {}
+~TurnPhaseGuard() { if (g != NULL) g->currentPhase = PHASE_NONE; }
+};
+
 void Game::startTurn(Player* current, Player* opponent) {
+TurnPhaseGuard phaseGuard(this);
 currentTurnPlayer = current;
+currentPhase = PHASE_PREPARE;
 if (opponent == NULL) opponent = firstAliveEnemy(current);
 skipDrawPhase = false;
 skipPlayPhase = false;
@@ -302,7 +307,7 @@ current->hasUsedJiu = false;
 current->isJiuActive = false;
 current->shaUsedCount = 0;
 current->zhihengUsed = false; // 【孙权·制衡】每回合限一次
-current->luoyiActive = false; // 【许褚·裸衣】只持续到自己的下回合开始
+current->luoyiActive = false; // 【许褚·裸衣】每回合重置（本回合结束也会清理）
 // ===== 第五批武将：每回合状态重置 =====
 current->usedShaThisTurn = false; // 【吕蒙·克己】
 current->rendenGiven = 0; current->rendenHealed = false; // 【刘备·仁德】
@@ -312,12 +317,14 @@ current->lijianUsed = false;      // 【貂蝉·离间】
 current->fanjianUsed = false;     // 【周瑜·反间】
 current->jijiangTried = false;    // 【刘备·激将】AI 每回合只尝试一次
 current->aiTriedMask = 0;         // AI 主动技能每回合各尝试一次
+currentPhase = PHASE_JUDGE;
 judgePhase(current, opponent);
 // [修复3] 判定阶段闪电致死（含铁索传导令身份局主公阵亡）时，立即结束回合
 if (current->isDead || (isIdentityMode() && mode != NULL && mode->isGameOver(this))) {
 cout << "<< " << current->name << " 的回合终止。" << endl;
 return;
 }
+currentPhase = PHASE_DRAW;
 if (!skipDrawPhase) {
 if (current->general != NULL && current->general->onDrawPhase(current, opponent)) {
 cout << "  [" << current->generalName() << "] 技能接管了摸牌阶段。" << endl;
@@ -332,6 +339,7 @@ cout << "  【庸肆】锁定技：场上存活势力数 " << fx << "，" << cur
 current->draw(drawN);
 }
 } else cout << current->name << " 的摸牌阶段被跳过！" << endl;
+currentPhase = PHASE_PLAY;
 if (!skipPlayPhase) {
 if (current->general != NULL && current->general->onPlayPhase(current, opponent)) {
 cout << "  [" << current->generalName() << "] 技能接管了出牌阶段。" << endl;
@@ -348,29 +356,32 @@ if (current->isDead || firstAliveEnemy(current) == NULL) {
 cout << "<< " << current->name << " 的回合提前终止。" << endl;
 return;
 }
+currentPhase = PHASE_DISCARD;
 discardPhase(current);
 // ==================== 结束阶段开始时（貂蝉【闭月】等）====================
+currentPhase = PHASE_END;
 if (!current->isDead && current->general != NULL) current->general->onEndPhase(current, opponent);
 // ==================== 回合结束阶段清理 ====================
 cout << "\n[回合结束阶段] " << current->name << " 清理回合状态..." << endl;
 current->hasUsedJiu = false;
 current->isJiuActive = false;
+current->luoyiActive = false; // 官方标准版：许褚【裸衣】只持续到本回合结束
 current->shaUsedCount = 0;
 skipDrawPhase = false;
 skipPlayPhase = false;
 cout << "<< " << current->name << " 的回合结束。" << endl;
 }
 
-// 【修复】为【闪电】找传递目标：从 current 的下一位起沿座次找第一个“存活且判定区没有【闪电】”的角色。
-// 若其他存活角色的判定区都已有【闪电】，返回 NULL（该【闪电】置入弃牌堆），杜绝同一判定区出现两张闪电。
+// 【官方 FAQ】为【闪电】找传递目标：从 current 的下一位起沿座次找第一个“存活且判定区没有【闪电】”的角色；
+// 若所有其他存活角色的判定区都已有【闪电】，则绕回 current 自己（此时 current 刚移出本张闪电，本回合不再重复判定）。
 static Player* findShandianReceiver(Game* g, Player* current) {
 int n = (int)g->seatOrder.size();
 int idx = -1;
 for (int i = 0; i < n; ++i) if (g->seatOrder[i] == current) { idx = i; break; }
 if (idx < 0) return NULL;
-for (int k = 1; k < n; ++k) {
+for (int k = 1; k <= n; ++k) {
 Player* q = g->seatOrder[(idx + k) % n];
-if (q == NULL || q == current || q->isDead) continue;
+if (q == NULL || q->isDead) continue;
 if (!q->hasJudgeCard(CARD_SHANDIAN)) return q;
 }
 return NULL;

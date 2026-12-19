@@ -210,6 +210,9 @@ if (self == NULL || self->game == NULL || self->isDead) return;
 Game* g = self->game;
 int alive = g->aliveSeatCount();
 int X = (alive < 5) ? alive : 5;
+// 若牌堆与弃牌堆总牌数不足 X，按可用张数钳制（避免 drawOneCard 触发空牌堆重建导致重复物理牌）
+int availCards = (int)(g->drawPile.size() + g->discardPile.size());
+if (X > availCards) X = availCards;
 if (X <= 0) return;
 if (!self->isAI) {
 if (!g->skillConfirm(self, "准备阶段：是否发动【观星】观看牌堆顶的 " + to_string(X) + " 张牌并重新排列?")) {

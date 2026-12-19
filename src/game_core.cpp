@@ -40,6 +40,11 @@ for (int i = 0; i < CARD_TYPE_COUNT; ++i) cardNum[i] = 0;
 
 bool Game::isIdentityMode() const { return mode != NULL && mode->identityMode(); }
 bool Game::isMultiPlayerMode() const { return teamMode || isIdentityMode(); }
+bool Game::isInOwnPlayPhase(const Player* p) const {
+if (p == NULL) return false;
+if (currentPhase != PHASE_NONE) return currentPhase == PHASE_PLAY && currentTurnPlayer == p;
+return currentTurnPlayer == NULL || currentTurnPlayer == p;
+}
 
 // 菜单中的阵营标签：1v1/2v2 显示“我方/敌方”；身份局隐藏身份，不显示阵营标签
 string Game::campTag(Player* viewer, Player* q) const {
@@ -880,7 +885,7 @@ else chosen = -1;
 }
 if (firstPrint) {
 cout << "  【鬼才】AI 评估判定牌 " << cardLabel(c) << "（当前结果对 " << who->name
-<< ((s == who || aiIsAlly(s, who)) ? "有利" : "不利") << "）。" << endl;
+<< (goodForWho ? "有利" : "不利") << "）。" << endl;
 firstPrint = false;
 }
 if (doReplace) {
@@ -918,7 +923,7 @@ c = used;
 }
 }
 }
-if (who != NULL && who->general != NULL && who->general->hasTiandu()) {
+if (who != NULL && !who->isDead && who->general != NULL && who->general->hasTiandu()) {
 bool take = false;
 if (who->isAI) {
 take = true;

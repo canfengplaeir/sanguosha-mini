@@ -37,6 +37,17 @@ JUDGE_SHANDIAN,      // 闪电：判定者希望不是黑桃 2~9
 JUDGE_LUOSHEN        // 甄姬洛神：判定者希望黑色（获得并可继续）
 };
 
+// 当前回合所处阶段（运行期瞬态状态，回合边界必为 PHASE_NONE；用于吕蒙【克己】严格限定“出牌阶段内”）
+enum TurnPhase {
+PHASE_NONE = 0,
+PHASE_PREPARE,
+PHASE_JUDGE,
+PHASE_DRAW,
+PHASE_PLAY,
+PHASE_DISCARD,
+PHASE_END
+};
+
 // 伤害来源（供【刚烈】【反馈】等“受到伤害后”技能读取）的 RAII 守卫：进入作用域设置，离开自动恢复
 class DamageSourceGuard {
 public:
@@ -76,6 +87,7 @@ std::unique_ptr<Player> p2Owner;
 Player* p1;
 Player* p2;
 Player* currentTurnPlayer;
+TurnPhase currentPhase = PHASE_NONE;
 bool skipDrawPhase;
 bool skipPlayPhase;
 bool chainLock;
@@ -139,6 +151,7 @@ int randomInt(int n) { return rng.below(n); }
 Player* otherPlayer(Player* p);
 bool isIdentityMode() const;    // 当前是否为身份局模式（5 / 8 人）
 bool isMultiPlayerMode() const; // 2v2 团队战或身份局（>2 人；含 1v1 以外的多人结算）
+bool isInOwnPlayPhase(const Player* p) const; // 是否正处于 p 自己的出牌阶段（吕蒙【克己】判定用）
 void addSeat(Player* p);
 int seatCount() const;
 int aliveSeatCount() const;

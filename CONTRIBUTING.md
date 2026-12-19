@@ -35,9 +35,9 @@ cmake --build build-asan --parallel && ctest --test-dir build-asan --output-on-f
 | `src/console.*`、`src/main.cpp` | 控制台交互层 |
 | `src/simulation.*` | AI 静默模拟 |
 | `tests/smoke_test.cpp` | 冒烟回归（不变量、牌堆守恒、核心规则） |
-| `tests/selftest.cpp`、`tests/selftest_common.h`、`tests/selftest_rules*.cpp`、`tests/selftest_identity.cpp`、`tests/selftest_ai.cpp` | 自检程序 `sgs_selftest`（核心/CLI + 规则/身份局/AI 策略子套件 + 公共夹具头，verify / fuzz / replay） |
-| `.github/workflows/ci.yml` | 多平台 CI（含 `version_check` 版本门禁） |
-| `README.md`、`build-guide.txt` | 使用说明、更新日志与构建说明 |
+| `tests/selftest.cpp`、`tests/selftest_common.h`、`tests/selftest_rules*.cpp`、`tests/selftest_identity.cpp`、`tests/selftest_ai.cpp`、`tests/selftest_audit.cpp` | 自检程序 `sgs_selftest`（核心/CLI + 规则/身份局/AI 策略/官方 FAQ 深度审计子套件 + 公共夹具头，verify / fuzz / replay） |
+| `.github/workflows/ci.yml` | 多平台 CI（Node 24 Actions + `version_check` 版本门禁） |
+| `README.md`、`build-guide.txt`、`LICENSE` | 使用说明、更新日志、构建说明与 MIT 开源许可 |
 | `HANDOFF.md` | AI/新人交接文档（现状、架构入口、已知问题与下一步路线） |
 | `VERSION`、`scripts/release_notes.py`、`scripts/check_version.py` | 当前版本号、Release 说明提取脚本（CI 发布任务使用）与版本/更新日志一致性门禁脚本（CI `version_check` 使用） |
 
@@ -145,7 +145,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
    - 用 `scripts/release_notes.py` 从 README 更新日志提取对应版本说明作为 Release 正文；
    - 打包并上传三平台构建产物到 GitHub Release（Windows x64 zip、Linux x86_64 tar.gz、macOS tar.gz）；
    - 若同名 Release 已存在，则覆盖更新产物与说明（`gh release upload --clobber`）。
-5. **本地自检**：`python3 scripts/release_notes.py 1.2.13` 应能输出对应版本说明，`python3 scripts/check_version.py`（可加 `--check-self` 自测）应通过（不写 `VERSION` 时重复推送 `main` 只会刷新同一版本产物，不会自动升版）。
+5. **本地自检**：`python3 scripts/release_notes.py 1.2.14` 应能输出对应版本说明，`python3 scripts/check_version.py`（可加 `--check-self` 自测）应通过（不写 `VERSION` 时重复推送 `main` 只会刷新同一版本产物，不会自动升版）。
 
 ## 5. 分支与 PR 流程
 
@@ -161,7 +161,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
 
 - [ ] `make test` 通过（或 `ctest` 4 项全过），且 `sgs_selftest --verify` 无失败；
 - [ ] 编译零错误、尽量零警告（`-Wall -Wextra -Wshadow`）；
-- [ ] 规则改动：附官方 FAQ / 规则链接或出处，并在 `tests/selftest_rules.cpp`（或 `selftest_rules_faq.cpp` / `selftest_identity.cpp` / `selftest_ai.cpp`）增加对应场景；
+- [ ] 规则改动：附官方 FAQ / 规则链接或出处，并在 `tests/selftest_rules.cpp`（或 `selftest_rules_faq.cpp` / `selftest_identity.cpp` / `selftest_ai.cpp` / `selftest_audit.cpp`）增加对应场景；
 - [ ] 状态结构改动：同步更新 `Game::saveSnapshot` / `loadSnapshot`（`g`/`pflags` 为 `key=value`，用 `KvOut`/`KvIn` 命名读写并提升 `SGS_SNAPSHOT` 版本号，当前 `4`），确认快照 round-trip、严格键值校验与续跑等价测试通过；
 - [ ] 新武将 / 新卡牌：在 `GeneralRegistry` / 牌表登记，并补充至少一个 `--verify` 场景与 AI 行为（如适用）；
 - [ ] 随机性：只能使用 `Game` 持有的 `Rng`（`rng.below` / `rng.shuffle`），禁止 `rand()`、`std::random_device`、`std::shuffle`、`std::uniform_int_distribution` 等跨标准库不一致的接口；
@@ -187,7 +187,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
 - **新卡牌**：在 `src/card.h` 的 `CardType` 与牌表 / `cardNameOf` / 分类函数中登记；结算逻辑放 `src/game_cards.cpp`（【杀】与武器/防具相关放 `src/game_sha.cpp`）并通过 `consumeHandCard` 统一入口；同时在 `tests/selftest_rules.cpp` 添加场景。
 - **新武将**：继承 `StandardGeneral`（进入标将池）或 `General`，实现技能钩子；在对应势力文件（`src/general_shu.cpp`/`general_wu.cpp`/`general_wei.cpp`/`general_qun.cpp`）定义派生类与工厂函数 `createGeneralXxx()`，在 `general.h` 声明工厂、在 `general.cpp` 的 `GeneralRegistry::Holder::Holder()` 末尾 `list.push_back(createGeneralXxx())` 追加注册（保持既有下标 0..27 稳定）；自检需覆盖主动技能与 AI 判断及注册顺序断言。
 - **新游戏模式**：继承 `GameMode` 并在 `ModeRegistry` 注册；涉及座位/队伍/牌堆配置时确认 `validateInvariants` 与快照能正确恢复。
-- **新自检场景**：加到 `tests/selftest_rules.cpp`（`runVerifyRules`）、`tests/selftest_rules_faq.cpp`（`runVerifyFaqRules`）、`tests/selftest_identity.cpp`（`runVerifyIdentity`）或 `tests/selftest_ai.cpp`（`runVerifyAi`）中，公共夹具见 `tests/selftest_common.h`；核心/快照/回放类加到 `tests/selftest.cpp` 的 `runVerify()`；需要中断/恢复用 `turnBoundaryHook`；发现回归时在 commit message 中附复现 seed 与命令。
+- **新自检场景**：加到 `tests/selftest_rules.cpp`（`runVerifyRules`）、`tests/selftest_rules_faq.cpp`（`runVerifyFaqRules`）、`tests/selftest_identity.cpp`（`runVerifyIdentity`）、`tests/selftest_ai.cpp`（`runVerifyAi`）或 `tests/selftest_audit.cpp`（`runVerifyAudit`）中，公共夹具见 `tests/selftest_common.h`；核心/快照/回放类加到 `tests/selftest.cpp` 的 `runVerify()`；需要中断/恢复用 `turnBoundaryHook`；发现回归时在 commit message 中附复现 seed 与命令。
 - **规则依据**：以游卡官方规则集 / 官方 FAQ / 武将页为准；若不同版本口径有差异，在代码注释与 `README.md`「官方规则核对记录」中写明采用的口径。
 
 ## 9. 行为准则

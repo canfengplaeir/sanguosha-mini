@@ -114,7 +114,7 @@ return choice - 1;
 static bool respondOnceWithLordSkill(Player* p, CardType requiredType) {
 bool ok = p->respondOnce(requiredType);
 if (ok) {
-if (requiredType == CARD_SHA) p->usedShaThisTurn = true;
+if (requiredType == CARD_SHA && p->game != NULL && p->game->isInOwnPlayPhase(p)) p->usedShaThisTurn = true;
 return true;
 }
 if (p->game == NULL) return false;
@@ -122,7 +122,10 @@ if (requiredType == CARD_SHAN && p->game->hasHujiaActive(p)) {
 return p->game->askHujia(p);
 }
 if (requiredType == CARD_SHA && p->game->hasJijiangActive(p)) {
-if (p->game->askJijiang(p, NULL, NULL)) { p->usedShaThisTurn = true; return true; }
+if (p->game->askJijiang(p, NULL, NULL)) {
+if (p->game->isInOwnPlayPhase(p)) p->usedShaThisTurn = true;
+return true;
+}
 }
 return false;
 }
@@ -513,8 +516,10 @@ cout << name << " 受到 " << damage << " 点"
 << "伤害！当前体力: " << hp << endl;
 // 公开行为信念：伤害来源对受伤者的攻击行为（身份局由 Game::recordPublicAction 折算到 lordStance）
 if (game != NULL) game->recordPublicAction(game->currentDamageSource, this, -10 * damage);
-// 【规则修复】官方结算顺序：受到伤害 → 体力扣减 → 若体力 ≤ 0 先进行濒死结算（求桃）；
-// 存活后才触发“受到伤害后”技能（郭嘉【遗计】 / 曹操【奸雄】）；阵亡则不再发动。
+// 【规则修复】官方结算顺序：受到伤害 → 体力扣减 → 若处于连环状态受属性伤害先解除自身连环状态 →
+// 若体力 ≤ 0 先进行濒死结算（求桃）；存活后才触发“受到伤害后”技能（郭嘉【遗计】 / 曹操【奸雄】）；阵亡则不再发动。
+bool triggerChain = (game != NULL && elem != ELEM_NONE && chained && !game->chainLock);
+if (triggerChain) chained = false; // 官方规则：处于连环状态的角色受到属性伤害时，先解除该角色连环状态
 if (hp <= 0) {
 game->resolveDyingState(this);
 }
@@ -522,8 +527,7 @@ if (!isDead && general != NULL) general->onDamaged(this, damage, elem);
 // 【铁索连环】：横置角色受到属性伤害时，传导给其他横置角色，随后所有受传导影响的角色均重置（解除横置）
 // 【规则修复·官方规则集 3.0】结算完毕后触发连环：从当前回合角色开始按行动顺序依次检测全场角色，
 // 仅对“检测时仍处于连环状态”的角色结算传导伤害；即使最初受伤的角色阵亡，连环仍会继续触发。
-if (elem != ELEM_NONE && chained && !game->chainLock) {
-chained = false; // 自己重置（若阵亡也已无连环状态）
+if (triggerChain) {
 int baseDamage = damage; // 传导伤害值固定为起点角色实际受到的伤害值；各人藤甲/白银狮子只修正自己，不改变后续数值
 Player* start = game->currentTurnPlayer != NULL ? game->currentTurnPlayer : this;
 vector<Player*> order = game->alivePlayersInOrder(start);

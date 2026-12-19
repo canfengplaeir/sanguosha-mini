@@ -213,12 +213,9 @@ lebu.physType = (int)src.type; // 记录实体牌型：离场时还原，避免�
 lebu.type = CARD_LEBUSISHU; // 判定区内按【乐不思蜀】结算（花色点数保留原方块牌）
 lebu.name = cardNameOf(CARD_LEBUSISHU, lebu.attr); // 牌名随虚拟牌型更新（原 name 仍是方块牌名）
 noteCardUsed(current, lebu, target);
-if (resolveWuxie(target, CARD_LEBUSISHU)) {
-discardPile.push_back(physicalCard(lebu));
-cout << "  【乐不思蜀】被【无懈可击】抵消，进入弃牌堆。" << endl;
-return;
-}
+// 官方 FAQ：延时锦囊置入目标判定区时不能被【无懈可击】响应，仅在目标判定阶段生效前询问【无懈可击】（与 useDelayJudge 一致）
 target->judgeArea.push_back(lebu);
+if (target != current) recordPublicAction(current, target, -4); // 公开对目标贴延时锦囊
 }
 
 // ==================== 袁术【庸肆】：场上存活角色所属势力数（X 至少为 1） ====================
@@ -472,7 +469,7 @@ return false;
 int color = 1, attr = ELEM_NONE;
 if (!askJijiang(lord, &color, &attr)) return false;
 lord->shaUsedCount++;
-lord->usedShaThisTurn = true;
+if (isInOwnPlayPhase(lord)) lord->usedShaThisTurn = true;
 bool jiuBonus = lord->isJiuActive;
 if (jiuBonus) lord->isJiuActive = false;
 cout << "  " << lord->name << " 发动主公技【激将】，视为对 " << target->name << " 使用了【杀】！" << endl;

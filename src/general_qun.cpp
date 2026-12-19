@@ -26,7 +26,7 @@ virtual std::string name() const { return "袁术"; }
 virtual int faction() const { return 0; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("庸肆"); v.push_back("伪帝"); return v; }
-virtual std::string desc() const { return "庸肆（锁定技）：摸牌阶段你多摸 X 张牌，弃牌阶段开始时你须弃置 X 张牌（X 为场上存活角色所属的势力数，本作按魏/蜀/吴/群统计）；伪帝（锁定技）：你视为拥有当前主公的主公技（主公为刘备/曹操/孙权时分别获得【激将】/【护驾】/【救援】）"; }
+virtual std::string desc() const { return "庸肆（锁定技）：摸牌阶段你多摸 X 张牌，弃牌阶段开始时你须弃置 X 张牌（含手牌与装备区，不足则全弃；X 为场上存活势力数）；伪帝（锁定技）：你视为拥有当前主公的主公技（主公为刘备/曹操/孙权时分别获得【激将】/【护驾】/【救援】）"; }
 virtual bool isYongsi() const { return true; }
 virtual bool hasWeidi() const { return true; }
 virtual int aiThreatMod() const { return 2; } // 每回合过牌量更大
@@ -39,7 +39,7 @@ virtual std::string name() const { return "华佗"; }
 virtual int faction() const { return 0; }
 virtual int maxHp() const { return 3; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("急救"); v.push_back("青囊"); return v; }
-virtual std::string desc() const { return "急救：你的回合外，你可以将一张红色手牌当【桃】使用；青囊：出牌阶段限一次，你可以弃置一张手牌并选择一名已受伤的角色，令其回复1点体力（快捷键 q）"; }
+virtual std::string desc() const { return "急救：你的回合外，你可以将一张红色牌（手牌或装备区）当【桃】使用；青囊：出牌阶段限一次，你可以弃置一张手牌并选择一名已受伤的角色，令其回复1点体力（快捷键 q）"; }
 virtual bool isJijiu() const { return true; }
 virtual bool isQingnang() const { return true; }
 virtual int aiThreatMod() const { return 3; } // 治疗型武将

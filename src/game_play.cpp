@@ -260,10 +260,13 @@ if (sLimit >= 99)
 cout << "║   【杀】每回合不限次数（本模式无出杀次数限制）；【酒】令下一张【杀】伤害 +1。" << endl;
 else
 cout << "║   【杀】每回合限 " << sLimit << " 次（【诸葛连弩】、武将【咆哮】不限）；【酒】令下一张【杀】伤害 +1。" << endl;
-cout << "║   体力 ≤ 0 进入濒死，需要【桃】；回合结束时手牌数不能超过弃牌上限。" << endl;
-cout << "║   【闪】响应【杀】/【万箭齐发】（【八卦阵】可判定代替）；【桃】出牌阶段回 1 血或濒死急救。" << endl;
-cout << "║ ● 距离与攻击范围" << endl;
-cout << "║   距离按座位计算：相邻为 1，隔一人为 2；阵亡角色不计入距离。" << endl;
+cout << "║   体力 ≤ 0 进入濒死，从当前回合角色开始按座次依次求桃（濒死者可用【桃】或【酒】自救）；" << endl;
+cout << "║   回合结束弃牌阶段手牌数不能超过弃牌上限。" << endl;
+cout << "║   【闪】响应【杀】/【万箭齐发】（【八卦阵】可判定代替）；【桃】出牌阶段回 1 血或濒死救援。" << endl;
+cout << "║ ● 5 种游戏模式与距离/攻击范围" << endl;
+cout << "║   1v1 单挑（153 张） · 无限火力（摸 3 杀不限次） · 2v2 团队战（4 人 160 张）" << endl;
+cout << "║   身份局·5 人（1 主 1 忠 2 反 1 内，160 张） · 身份局·8 人（1 主 2 忠 4 反 1 内，160 张）" << endl;
+cout << "║   距离按存活座位计算：相邻为 1，隔一人为 2；阵亡角色不计入距离。" << endl;
 if (mode != NULL && mode->teamMode())
 cout << "║   2v2：1、4 号位为蓝队，2、3 号位为红队；一队全部阵亡则另一队获胜。" << endl;
 else if (mode != NULL && mode->identityMode())
@@ -271,7 +274,15 @@ cout << "║   身份局：主公身份公开，其余隐藏；主公+忠臣 / �
 cout << "║   攻击范围：徒手/诸葛连弩/古锭刀 1 · 雌雄双股剑/寒冰剑/青釭剑 2 ·" << endl;
 cout << "║             贯石斧/青龙偃月刀/丈八蛇矛 3 · 方天画戟/朱雀羽扇 4 · 麒麟弓 5" << endl;
 cout << "║   限距离 1 的锦囊：【顺手牵羊】【兵粮寸断】；【过河拆桥】【火攻】【决斗】等不限。" << endl;
-cout << "║   【借刀杀人】目标须装备武器，且其攻击范围内有合法目标。" << endl;
+cout << "║   【借刀杀人】目标须装备武器，且其攻击范围内有合法目标；【方天画戟】最后手牌杀可多指至多 2 目标。" << endl;
+cout << "║ ● 官方 FAQ 关键口径" << endl;
+cout << "║   判定区后置先判（LIFO）；【闪电】未中/无懈顺延传递且跳过已有【闪电】的角色；" << endl;
+cout << "║   【铁索连环】属性伤害先解除自身横置，再从当前回合角色起按座次顺序传导；" << endl;
+cout << "║   司马懿【鬼才】在判定生效前改判，郭嘉【天妒】获得最终生效的判定牌；" << endl;
+cout << "║   【寒冰剑】防止伤害仅弃手牌/装备（不含判定区），不触发受伤技能；【贯石斧】不可弃自身。" << endl;
+cout << "║ ● 出牌阶段快捷键一览" << endl;
+cout << "║   1~N=直选打出  z=丈八蛇矛  s=武圣/龙胆当杀  c=制衡  k=苦肉  q=奇袭/青囊" << endl;
+cout << "║   g=国色  r=仁德  j=结姻/激将(主公技)  l=离间  f=反间  h=规则速查  0=结束出牌" << endl;
 cout << "║ ● 当前牌堆（" << (withMounts ? "军争官方 160 张，含 7 张坐骑" : "军争官方 153 张，坐骑除外") << "）" << endl;
 {
 ostringstream os;
@@ -298,48 +309,48 @@ if (withMounts) cout << " · 坐骑 " << (cardNum[CARD_CHITU] + cardNum[CARD_DAW
 cout << endl;
 if (withMounts)
 cout << "║           进攻马(-1): 赤兔/大宛/紫骍 · 防御马(+1): 绝影/的卢/爪黄飞电/骅骝" << endl;
-cout << "║ ● 五虎上将" << endl;
-cout << "║   关羽【武圣】红色牌当【杀】；张飞【咆哮】【杀】不限次数；赵云【龙胆】【闪】【杀】互换；" << endl;
+cout << "║ ● 标将池 27 名具名武将（魏 7 · 蜀 8 · 吴 8 · 群 4）" << endl;
+cout << "║   [五虎上将 · 蜀 5 名]" << endl;
+cout << "║   关羽【武圣】红色牌（手牌或装备区）当【杀】；张飞【咆哮】【杀】不限次数；赵云【龙胆】【闪】【杀】互换；" << endl;
 cout << "║   马超【马术+铁骑】计算距离 -1，【杀】判定红色则不可被【闪】响应；" << endl;
 cout << "║   黄忠【烈弓】目标手牌数 ≥ 你的体力，或 ≤ 你的攻击范围时，【杀】不可被【闪】响应。" << endl;
-cout << "║ ● 标准版扩展武将（6 名）" << endl;
-cout << "║   孙权【制衡】出牌阶段限一次，弃置任意张手牌再摸等量牌（快捷键 c）；" << endl;
-cout << "║   甘宁【奇袭】黑色手牌当【过河拆桥】使用（快捷键 q）；" << endl;
-cout << "║   黄盖【苦肉】出牌阶段失去 1 点体力摸两张牌，可多次（快捷键 k）；" << endl;
-cout << "║   甄姬（3 血）【倾国】黑色手牌当【闪】；【洛神】准备阶段判定，黑色则获得并可重复；" << endl;
+cout << "║   [标准版第一批 · 6 名]" << endl;
+cout << "║   孙权【制衡】出牌阶段限一次，弃置任意张牌（手牌或装备区）摸等量牌（c）；【救援】主公技：吴势力桃额外回 1 血；" << endl;
+cout << "║   甘宁【奇袭】黑色牌（手牌或装备区）当【过河拆桥】使用（q）；" << endl;
+cout << "║   黄盖【苦肉】出牌阶段失去 1 点体力摸两张牌，可多次（k）；" << endl;
+cout << "║   甄姬（3 血）【倾国】黑色手牌当【闪】；【洛神】准备阶段判定（可改判），黑色则获得并可重复；" << endl;
 cout << "║   郭嘉（3 血）【天妒】判定牌生效后可获得；【遗计】每受 1 点伤害摸两张牌并可将其中任意张交给他人；" << endl;
-cout << "║   曹操【奸雄】受到伤害后可获得造成伤害的那张牌。" << endl;
-cout << "║ ● 标准版扩展武将（第二批 3 名）" << endl;
+cout << "║   曹操【奸雄】受到伤害后可获得造成伤害的牌；【护驾】主公技：需出【闪】时可令其他魏势力角色代出。" << endl;
+cout << "║   [标准版第二批 · 3 名]" << endl;
 cout << "║   张辽【突袭】摸牌阶段可改为不摸牌，获得至多两名其他角色的各一张手牌；" << endl;
 cout << "║   诸葛亮（3 血）【观星】准备阶段观看牌堆顶 X 张（X=存活角色数，至多 5）并重排牌堆顶/底；" << endl;
 cout << "║                  【空城】锁定技：没有手牌时不能成为【杀】或【决斗】的目标；" << endl;
 cout << "║   吕布【无双】锁定技：你使用的【杀】需两张【闪】才能抵消；与你【决斗】的角色每次需打出两张【杀】。" << endl;
-cout << "║ ● 标准版扩展武将（第三批 3 名）" << endl;
+cout << "║   [标准版第三批 · 3 名]" << endl;
 cout << "║   夏侯惇【刚烈】每当你受到伤害后，可判定：结果不为红桃，则伤害来源选择弃置两张手牌，或受到你造成的 1 点伤害；" << endl;
 cout << "║   陆逊（3 血）【谦逊】锁定技：不能成为【顺手牵羊】和【乐不思蜀】的目标；" << endl;
 cout << "║                【连营】当你失去最后的手牌时，可以摸一张牌；" << endl;
 cout << "║   司马懿（3 血）【反馈】每当你受到伤害后，可获得伤害来源的一张牌（手牌随机或装备区指定）；" << endl;
 cout << "║                【鬼才】在任意角色的判定牌生效前，可打出一张手牌代替之（在每次判定时询问）。" << endl;
-cout << "║ ● 标准版扩展武将（第四批 3 名）" << endl;
-cout << "║   许褚【裸衣】摸牌阶段可少摸一张牌：若如此做，本回合你使用的【杀】和【决斗】造成的伤害+1；" << endl;
-cout << "║   大乔（3 血）【国色】你可以将一张方块手牌当【乐不思蜀】使用（快捷键 g）；" << endl;
+cout << "║   [标准版第四批 · 3 名]" << endl;
+cout << "║   许褚【裸衣】摸牌阶段可少摸一张牌：若如此做，本回合（至回合结束）你使用的【杀】和【决斗】造成的伤害+1；" << endl;
+cout << "║   大乔（3 血）【国色】你可以将一张方块牌（手牌或装备区）当【乐不思蜀】使用（g）；" << endl;
 cout << "║                【流离】当你成为【杀】的目标时，可弃置一张牌，将此【杀】转移给你攻击范围内的一名其他角色；" << endl;
-cout << "║   袁术【庸肆】锁定技：摸牌阶段多摸 X 张牌，弃牌阶段开始时须先弃置 X 张牌（X=场上存活角色所属势力数）；" << endl;
+cout << "║   袁术【庸肆】锁定技：摸牌阶段多摸 X 张牌，弃牌阶段开始时须先弃置 X 张牌（含手牌与装备区，X=场上存活势力数）；" << endl;
 cout << "║                【伪帝】锁定技：视为拥有当前主公的主公技（主公为刘备/曹操/孙权时获得对应主公技）。" << endl;
-cout << "║ ● 标准版补齐武将（第五批 6 名）" << endl;
-cout << "║   刘备【仁德】出牌阶段可将任意张手牌交给其他角色，本阶段首次给出达到两张时回复1点体力（快捷键 r）；" << endl;
-cout << "║        【激将】主公技：需要使/打出【杀】时可令其他蜀势力角色打出一张【杀】（出牌阶段按 j）；" << endl;
-cout << "║   黄月英（3 血）【集智】使用非延时锦囊时摸一张牌；【奇才】锁定技：使用锦囊无距离限制；" << endl;
-cout << "║   孙尚香（3 血）【结姻】出牌阶段限一次，弃两张手牌令一名已受伤男性角色与自己各回复1点体力（快捷键 j）；" << endl;
-cout << "║                【枭姬】失去装备区的牌后可以摸两张牌；" << endl;
-cout << "║   吕蒙【克己】未于出牌阶段使用或打出过【杀】，可以跳过弃牌阶段；" << endl;
-cout << "║   华佗（3 血）【急救】回合外可将一张红色手牌当【桃】使用；【青囊】出牌阶段限一次，弃一张手牌令已受伤角色回1血（快捷键 q）；" << endl;
-cout << "║   貂蝉（3 血）【离间】出牌阶段限一次，弃一张牌令两名男性角色决斗（快捷键 l）；【闭月】结束阶段开始时摸一张牌；" << endl;
-cout << "║   周瑜（3 血）【英姿】摸牌阶段可额外摸一张牌；【反间】出牌阶段限一次，令其他角色选花色并获得你一张手牌展示，花色不符则受1点伤害（快捷键 f）。" << endl;
-cout << "║ ● 主公 / 身份 / 拼点（为身份局铺路）" << endl;
+cout << "║   [标准版第五批补齐 · 7 名]" << endl;
+cout << "║   刘备【仁德】出牌阶段可将任意张手牌交给其他角色，本阶段首次给出达到两张时回复 1 点体力（r）；" << endl;
+cout << "║        【激将】主公技：需要使用或打出【杀】时可令其他蜀势力角色代出【杀】（出牌阶段按 j）；" << endl;
+cout << "║   黄月英（3 血）【集智】使用非延时锦囊（含【无懈可击】，不含重铸）时摸一张牌；【奇才】使用锦囊无距离限制；" << endl;
+cout << "║   孙尚香（3 血）【结姻】出牌阶段限一次，弃两张手牌令一名已受伤男性角色与自己各回 1 血（j）；【枭姬】失装备摸 2 张；" << endl;
+cout << "║   吕蒙【克己】未于自己的出牌阶段内使用或打出过【杀】，可以跳过弃牌阶段；" << endl;
+cout << "║   华佗（3 血）【急救】回合外可将一张红色牌（手牌或装备区）当【桃】使用；【青囊】出牌阶段限一次弃 1 手牌回 1 血（q）；" << endl;
+cout << "║   貂蝉（3 血）【离间】出牌阶段限一次，弃一张牌令两名男性角色决斗（l，不经无懈）；【闭月】结束阶段摸一张牌；" << endl;
+cout << "║   周瑜（3 血）【英姿】摸牌阶段可额外摸一张牌；【反间】出牌阶段限一次，令他人选花色获展 1 手牌，不符受 1 伤（f）。" << endl;
+cout << "║ ● 主公 / 身份局 / 拼点" << endl;
 cout << "║   主公：体力上限+1并回复1点体力；刘备主公技【激将】、曹操主公技【护驾】、孙权主公技【救援】；" << endl;
 cout << "║         袁术【伪帝】视为拥有当前主公的主公技；" << endl;
-cout << "║   身份：主公 / 忠臣 / 反贼 / 内奸；4人 1主1忠1反1内，5人 1主1忠2反1内，8人 1主2忠4反1内；" << endl;
+cout << "║   身份：主公 / 忠臣 / 反贼 / 内奸；5 人 1主1忠2反1内，8 人 1主2忠4反1内（公开信息 AI，结算揭示全部身份）；" << endl;
 cout << "║   拼点：双方各以一张手牌同时亮出比点数，点数大者赢；点数相同发起拼点者输；拼点牌进入弃牌堆。" << endl;
 cout << "╚═══════════════════════════════════════════════════════════╝" << endl;
 }
@@ -365,8 +376,16 @@ cout << "  快捷键: z=丈八蛇矛  s="
 << (current->general != NULL && !current->general->convertTag().empty() ? current->general->convertTag() : string("武将转化"))
 << "当杀";
 if (current->general != NULL && !current->general->activeSkillKey().empty()) {
+bool usedOnce = (current->general->isZhiheng() && current->zhihengUsed)
+|| (current->general->isJieyin() && current->jieyinUsed)
+|| (current->general->isQingnang() && current->qingnangUsed)
+|| (current->general->isLijian() && current->lijianUsed)
+|| (current->general->isFanjian() && current->fanjianUsed);
 cout << "  " << current->general->activeSkillKey() << "=" << current->general->activeSkillName()
-<< (current->general->isZhiheng() && current->zhihengUsed ? "（本回合已发动）" : "");
+<< (usedOnce ? "（本回合已发动）" : "");
+}
+if (hasJijiangActive(current)) {
+cout << "  j=激将";
 }
 cout << "  h=规则速查  0=结束出牌" << endl;
 cout << "  (【闪】【无懈可击】为响应牌，不能主动打出，会在对方出牌时询问)" << endl;
@@ -423,6 +442,7 @@ for (size_t i = 0; i < tok.size(); ++i) if (tok[i] < '0' || tok[i] > '9') { allD
 if (!allDigits) {
 string keys = "z / s";
 if (current->general != NULL && !current->general->activeSkillKey().empty()) keys += " / " + current->general->activeSkillKey();
+if (hasJijiangActive(current)) keys += " / j";
 cout << "  ※ 无效输入：请输入手牌编号 1~" << current->handCards.size() << "，或 " << keys << " / h / 0。" << endl;
 continue;
 }
@@ -636,38 +656,49 @@ if (current->general != NULL && current->general->onDiscardPhase(current, otherP
 cout << "  [" << current->generalName() << "] 技能接管了弃牌阶段。" << endl;
 return;
 }
-// 【袁术·庸肆】（锁定技）：弃牌阶段开始时，须先弃置 X 张牌（X = 场上存活势力数；手牌不足则全部弃置）
+// 【袁术·庸肆】（锁定技）：弃牌阶段开始时，须先弃置 X 张牌（含手牌与装备区，不足则全弃；X = 场上存活势力数）
 if (current->general != NULL && current->general->isYongsi()) {
 int fx = aliveFactionCount();
 cout << "\n[弃牌阶段] 【庸肆】锁定技：" << current->name << " 须先弃置 " << fx
-<< " 张牌（场上存活势力数 " << fx << "）。" << endl;
-for (int k = 0; k < fx && !current->handCards.empty(); ++k) {
+<< " 张牌（含手牌与装备区，场上存活势力数 " << fx << "）。" << endl;
+for (int k = 0; k < fx && ownCardCount(current) > 0; ++k) {
 if (current->isAI) {
-int discardIdx = 0, lowest = 100000;
+int bestR = 0, lowest = 100000;
 for (size_t i = 0; i < current->handCards.size(); ++i) {
 int v = aiKeepValue(current, current->handCards[i].type);
-if (v < lowest) { lowest = v; discardIdx = (int)i; }
+if (v < lowest) { lowest = v; bestR = (int)i; }
 }
-cout << "AI 弃置了: " << cardLabel(current->handCards[discardIdx]) << endl;
-current->takeHandCardAt(discardIdx, true);
+const std::optional<Card>* eqSlots[4] = { &current->weapon, &current->armor, &current->offMount, &current->defMount };
+for (int s = 0; s < 4; ++s) {
+if (!eqSlots[s]->has_value()) continue;
+int v = aiEquippedCardKeepValue(current, s, **eqSlots[s]);
+if (v < lowest) { lowest = v; bestR = equipZoneIndex(current, s); }
+}
+Card chosenCard;
+if (ownCardAt(current, bestR, chosenCard)) {
+cout << "AI 【庸肆】弃置了: " << cardLabel(chosenCard) << endl;
+}
+discardOwnCardAt(current, bestR);
 } else {
 current->showHandCards();
-vector<int> all = handDisplayOrder(current);
-cout << "\n  【庸肆】还需要弃置 " << (fx - k) << " 张牌（手牌不足则全部弃置）。" << endl;
-int idx = playerPickHandCard(current, all, "  【庸肆】请选择要弃置的牌（编号与上方手牌面板一致）:", false);
-if (idx == -1) {
-int autoIdx = 0;
+cout << "\n  【庸肆】还需要弃置 " << (fx - k) << " 张牌（可选手牌或装备区；不足则全部弃置）。" << endl;
+int r = pickOwnCardMenu(current, "  【庸肆】请选择要弃置的牌（手牌或装备区）:", false);
+if (r == -1) {
+// 输入流结束：自动弃置一张非关键牌（先手牌后装备），避免卡死
+int autoR = 0;
+if (!current->handCards.empty()) {
 for (size_t i = 0; i < current->handCards.size(); ++i) {
 CardType t = current->handCards[i].type;
-if (t != CARD_SHAN && t != CARD_TAO && t != CARD_WUXIE) { autoIdx = (int)i; break; }
+if (t != CARD_SHAN && t != CARD_TAO && t != CARD_WUXIE) { autoR = (int)i; break; }
 }
-cout << "  (输入结束，自动弃置: " << cardLabel(current->handCards[autoIdx]) << ")" << endl;
-current->takeHandCardAt(autoIdx, true);
+}
+Card autoCard;
+if (ownCardAt(current, autoR, autoCard)) {
+cout << "  (输入结束，自动弃置: " << cardLabel(autoCard) << ")" << endl;
+}
+discardOwnCardAt(current, autoR);
 } else {
-Card discardedCard = current->handCards[idx];
-cout << "  你弃置了: " << cardLabel(discardedCard) << "("
-<< (discardedCard.red ? "红色" : "黑色") << ")" << endl;
-current->takeHandCardAt(idx, true);
+discardOwnCardAt(current, r);
 }
 }
 }
@@ -960,22 +991,26 @@ bool isMount = isMountCard(c.type);
 if (!isWeapon && !isArmor && !isMount) { cout << "  该牌不能装备！" << endl; return; }
 std::optional<Card>& slot = isWeapon ? p->weapon
 : (isArmor ? p->armor : (isOffMountCard(c.type) ? p->offMount : p->defMount));
-if (slot.has_value()) {
-Card oldCard = *slot;
+bool hadOld = slot.has_value();
+Card oldCard;
+if (hadOld) {
+oldCard = *slot;
 cout << "  " << p->name << " 替换下" << cardLabel(oldCard) << endl;
 p->consumedByType[(int)oldCard.type]++; // 旧装备进入弃牌堆，计入全局牌池消耗
 discardPile.push_back(oldCard);          // 旧装备实体牌进入弃牌堆等待循环
+}
+slot = c;
+cout << p->name << " 装备了" << cardLabel(c);
+if (isMount) cout << (isOffMountCard(c.type) ? "（进攻马：到其他角色距离 -1）" : "（防御马：其他角色到你的距离 +1）");
+cout << "！" << endl;
+p->takeHandCardAt(handIdx, false); // 手牌进入装备区：此时新旧装备与牌堆已严格守恒，随后再触发白银狮子/枭姬
+if (hadOld) {
 if (oldCard.type == CARD_BAIYIN_SHI) {
 p->hp = min(p->hp + 1, p->maxHp);
 cout << "  【白银狮子】离场，" << p->name << " 回复1点体力。当前体力: " << p->hp << endl;
 }
-notifyLoseEquipment(p, oldCard); // 【孙尚香·枭姬】：失去装备区里的牌后可以摸两张（draw 追加在末尾，不影响 handIdx）
+notifyLoseEquipment(p, oldCard); // 【孙尚香·枭姬】：失去装备区里的牌后可以摸两张
 }
-slot = c;
-p->takeHandCardAt(handIdx, false); // 手牌进入装备区：离开手牌但未消耗
-cout << p->name << " 装备了" << cardLabel(c);
-if (isMount) cout << (isOffMountCard(c.type) ? "（进攻马：到其他角色距离 -1）" : "（防御马：其他角色到你的距离 +1）");
-cout << "！" << endl;
 }
 
 // 玩家装备菜单：只列出装备牌，支持输入重试，可连续更换装备

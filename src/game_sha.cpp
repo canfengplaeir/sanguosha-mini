@@ -11,7 +11,7 @@ using namespace std;
 // shaAttr：0普通 1火 2雷（【藤甲】/属性传导判定）
 void Game::shaStrike(Player* current, Player* opponent, int shaColor, bool jiuBonus, int shaAttr, const Card* srcCard,
 std::vector<Player*>* shaTargets) {
-if (current != NULL) current->usedShaThisTurn = true; // 【吕蒙·克己】：使用过【杀】即不能发动克己
+if (current != NULL && isInOwnPlayPhase(current)) current->usedShaThisTurn = true; // 【吕蒙·克己】：仅在自己出牌阶段内使用【杀】置位
 if (current != NULL && opponent != NULL) recordPublicAction(current, opponent, -4); // 公开对目标使用【杀】
 // ==================== 【大乔·流离】：成为【杀】的目标时，可弃置一张牌将【杀】转移给攻击范围内的另一名角色 ====================
 // 同一张【杀】已指定的目标集合（主目标 + 方天画戟额外目标 + 之前流离得到的新目标）：

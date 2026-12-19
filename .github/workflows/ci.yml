@@ -15,7 +15,7 @@ jobs:
     name: 版本与更新日志校验
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check VERSION / README changelog consistency
         run: |
           python3 scripts/check_version.py --check-self
@@ -28,7 +28,7 @@ jobs:
       matrix:
         compiler: [gcc, clang]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Configure (sanitizers)
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSGS_SANITIZE=ON
@@ -51,13 +51,13 @@ jobs:
         run: |
           mkdir -p dist/stage
           cp build-release/sgs build-release/sgs_selftest build-release/smoke_test dist/stage/
-          cp README.md build-guide.txt CONTRIBUTING.md dist/stage/
+          cp README.md build-guide.txt CONTRIBUTING.md LICENSE dist/stage/
           tar -czf dist/sanguosha-mini-linux-x86_64.tar.gz -C dist/stage \
-            sgs sgs_selftest smoke_test README.md build-guide.txt CONTRIBUTING.md
+            sgs sgs_selftest smoke_test README.md build-guide.txt CONTRIBUTING.md LICENSE
           rm -rf dist/stage
       - name: Upload artifact (Linux x86_64)
         if: matrix.compiler == 'gcc'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sanguosha-mini-linux-x86_64
           path: dist/sanguosha-mini-linux-x86_64.tar.gz
@@ -66,7 +66,7 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -77,13 +77,13 @@ jobs:
         run: |
           mkdir -p dist/stage
           cp build/sgs build/sgs_selftest build/smoke_test dist/stage/
-          cp README.md build-guide.txt CONTRIBUTING.md dist/stage/
+          cp README.md build-guide.txt CONTRIBUTING.md LICENSE dist/stage/
           ARCH="$(uname -m)"
           tar -czf "dist/sanguosha-mini-macos-${ARCH}.tar.gz" -C dist/stage \
-            sgs sgs_selftest smoke_test README.md build-guide.txt CONTRIBUTING.md
+            sgs sgs_selftest smoke_test README.md build-guide.txt CONTRIBUTING.md LICENSE
           rm -rf dist/stage
       - name: Upload artifact (macOS)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sanguosha-mini-macos
           path: dist/sanguosha-mini-macos-*.tar.gz
@@ -95,7 +95,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -128,11 +128,11 @@ jobs:
         run: |
           mkdir -p dist/stage
           cp build/sgs.exe build/sgs_selftest.exe build/smoke_test.exe dist/stage/
-          cp README.md build-guide.txt CONTRIBUTING.md dist/stage/
+          cp README.md build-guide.txt CONTRIBUTING.md LICENSE dist/stage/
           (cd dist/stage && zip -r ../sanguosha-mini-windows-x64.zip .)
           rm -rf dist/stage
       - name: Upload artifact (Windows x64)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sanguosha-mini-windows-x64
           path: dist/sanguosha-mini-windows-x64.zip
@@ -154,9 +154,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -202,9 +202,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Download macOS artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: sanguosha-mini-macos
           path: dist
