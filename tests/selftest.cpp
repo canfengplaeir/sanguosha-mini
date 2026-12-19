@@ -115,8 +115,10 @@ int runVerify() {
                 vr.check(cut.transcript == full, std::string("snapshot short game prefix equals full (") + modeKey(m) + ")");
                 continue;
             }
-            SnapshotResume res = resumeFromSnapshot(cut.snapshot);
             std::string tag = std::string(modeKey(m)) + ",turn=" + std::to_string(stopAt);
+            vr.check(cut.snapshot.compare(0, 15, "SGS_SNAPSHOT 4\n") == 0,
+                     "snapshot boundary header is SGS_SNAPSHOT 4 (" + tag + ")");
+            SnapshotResume res = resumeFromSnapshot(cut.snapshot);
             vr.check(res.ok, "snapshot resume ok (" + tag + "): " + res.error);
             vr.check(res.roundTrip, "snapshot round-trip stable (" + tag + ")");
             vr.check(res.invariantsOk, "snapshot restored state passes invariants (" + tag + ")");
@@ -207,6 +209,176 @@ int runVerify() {
         vr.check(!target.turnBoundaryHook, "P0-2: successful load clears stale turnBoundaryHook");
         string ierr;
         vr.check(target.validateInvariants(&ierr), "P0-2: loaded target passes invariants: " + ierr);
+    }
+    // 2g) SGS_SNAPSHOT 4 键值快照专项（v1.2.12）：全字段 round-trip、严格键值校验、版本拒绝
+    {
+        // (a) 全持久化字段 round-trip：bool=1、非零计数、lordStance、omniscientAI、装备/手牌/判定/明牌记忆
+        Game g(0x5401);
+        {
+            ScopedCoutCapture cap;
+            g.modePreset = true;
+            g.setMode(ModeRegistry::get(3));
+            g.setupIdentitySeats();
+            g.assignIdentities(5, 1);
+        }
+        for (int i = 0; i < g.seatCount(); ++i) {
+            Player* p = g.seatAt(i);
+            if (p != NULL) { p->isAI = true; p->handCards.clear(); }
+        }
+        Player* p1 = g.p1;
+        Player* p2 = g.p2;
+        Player* p5 = g.seatAt(4);
+        // 手牌账本：摸 2 张 + 获得 2 张 - 离手 1 张 == 手牌 3 张
+        Card d1 = takeCardMatching(g, [](const Card& c) { return c.type == CARD_SHA; });
+        Card d2 = takeCardMatching(g, [](const Card& c) { return c.type == CARD_SHAN; });
+        Card g1 = takeCardMatching(g, [](const Card& c) { return c.type == CARD_TAO; });
+        Card usedC = takeCardMatching(g, [](const Card& c) { return c.type == CARD_GUOHECHAIQIAO; });
+        Card wep = takeCardMatching(g, [](const Card& c) { return c.type == CARD_QINGLONG_DAO; });
+        Card arm = takeCardMatching(g, [](const Card& c) { return c.type == CARD_BAGUA_ZHEN; });
+        Card off = takeCardMatching(g, [](const Card& c) { return c.type == CARD_CHITU; });
+        Card def = takeCardMatching(g, [](const Card& c) { return c.type == CARD_JUEYING; });
+        Card judge = takeCardMatching(g, [](const Card& c) { return c.type == CARD_LEBUSISHU; });
+        Card knownCard = takeCardMatching(g, [](const Card& c) { return c.type == CARD_WUZHONGSHENGYOU; });
+        vr.check(d1.uid > 0 && d2.uid > 0 && g1.uid > 0 && usedC.uid > 0 && wep.uid > 0 && arm.uid > 0
+                 && off.uid > 0 && def.uid > 0 && judge.uid > 0 && knownCard.uid > 0,
+                 "v1212 snapshot4 setup: cards found");
+        p1->gainCard(d1, true);
+        p1->gainCard(d2, true);
+        p1->gainCard(g1, false);
+        p1->gainCard(usedC, false);
+        p1->takeHandCardAt(3, true); // usedC 离手：totalUsed=1、left/consumed 计数非零
+        p1->weapon = wep; p1->armor = arm; p1->offMount = off; p1->defMount = def;
+        p2->judgeArea.push_back(judge);
+        p2->gainCard(knownCard, true);
+        g.noteKnownCard(p1, p2, knownCard);
+        // p1：各类 bool=1 与非零计数
+        p1->hasUsedJiu = true;
+        p1->isJiuActive = true;
+        p1->luoyiActive = true;
+        p1->usedShaThisTurn = true;
+        p1->rendenGiven = 2;
+        p1->rendenHealed = true;
+        p1->jieyinUsed = true;
+        p1->qingnangUsed = true;
+        p1->lijianUsed = true;
+        p1->fanjianUsed = true;
+        p1->jijiangTried = true;
+        p1->aiTriedMask = 31;
+        p1->shaUsedCount = 2;
+        p1->zhihengUsed = true;
+        p1->chained = true;
+        p1->ignoreArmorNow = true;
+        p1->handFresh = true;
+        p1->shownCount = 3;
+        p2->lordStance = -37;
+        g.seatAt(2)->lordStance = 58;
+        g.seatAt(3)->lordStance = 100;
+        p5->isDead = true;
+        p5->hp = 0; // 阵亡（isDead=1 持久化）
+        // Game 级字段
+        g.omniscientAI = true;
+        g.forceAllAI = true;
+        g.turnNo = 7; g.loopIdx = 2; g.loopRounds = 7;
+        g.skipDrawPhase = true; g.skipPlayPhase = true; g.chainLock = true;
+        g.forcedPickIdx = 0;
+        g.hasDamageCard = true;
+        g.currentDamageCard = d1;
+        g.currentTurnPlayer = p1;
+        g.currentDamageSource = p2;
+        string snap = g.saveSnapshot();
+        vr.check(snap.compare(0, 15, "SGS_SNAPSHOT 4\n") == 0, "v1212 snapshot4: header is SGS_SNAPSHOT 4");
+        vr.check(snap.find("g turnNo=7 loopIdx=2 loopRounds=7 ") != string::npos
+                 && snap.find(" omniscientAI=1") != string::npos
+                 && snap.find(" hasDamageCard=1 ") != string::npos
+                 && snap.find(" currentTurnSeat=1 ") != string::npos
+                 && snap.find(" currentDamageSourceSeat=2 ") != string::npos
+                 && snap.find(" lordSeat=1 ") != string::npos
+                 && snap.find(" modeIdx=3 ") != string::npos,
+                 "v1212 snapshot4: g line uses self-describing key=value fields");
+        vr.check(snap.find("pflags identity=1 isLord=1 ") != string::npos,
+                 "v1212 snapshot4: pflags line starts with key=value identity/isLord");
+        vr.check(snap.find(" isJiuActive=1 ") != string::npos && snap.find(" aiTriedMask=31 ") != string::npos
+                 && snap.find(" lordStance=-37\n") != string::npos && snap.find(" lordStance=100\n") != string::npos
+                 && snap.find(" isDead=1 ") != string::npos,
+                 "v1212 snapshot4: pflags carries bool/count/lordStance/dead fields");
+        Game g2(0);
+        string err;
+        vr.check(g2.loadSnapshot(snap, &err), "v1212 snapshot4: full-field snapshot loads: " + err);
+        vr.check(g2.saveSnapshot() == snap, "v1212 snapshot4: full-field round-trip byte-identical");
+        vr.check(g2.validateInvariants(&err), "v1212 snapshot4: loaded state passes invariants: " + err);
+        vr.check(g2.turnNo == 7 && g2.loopIdx == 2 && g2.loopRounds == 7 && g2.skipDrawPhase && g2.skipPlayPhase
+                 && g2.chainLock && g2.forceAllAI && g2.modePreset && g2.omniscientAI && g2.hasDamageCard
+                 && g2.forcedPickIdx == 0 && g2.currentTurnPlayer == g2.p1 && g2.currentDamageSource == g2.p2
+                 && g2.lordPlayer == g2.p1 && samePhysicalCard(g2.currentDamageCard, d1),
+                 "v1212 snapshot4: g fields restored");
+        Player* q1 = g2.p1; Player* q2 = g2.p2; Player* q5 = g2.seatAt(4);
+        vr.check(q1->hasUsedJiu && q1->isJiuActive && q1->luoyiActive && q1->usedShaThisTurn && q1->rendenHealed
+                 && q1->jieyinUsed && q1->qingnangUsed && q1->lijianUsed && q1->fanjianUsed && q1->jijiangTried
+                 && q1->zhihengUsed && q1->chained && q1->ignoreArmorNow && q1->handFresh,
+                 "v1212 snapshot4: player bool flags restored");
+        vr.check(q1->rendenGiven == 2 && q1->aiTriedMask == 31 && q1->shaUsedCount == 2 && q1->shownCount == 3
+                 && q1->totalDrawn == 2 && q1->totalUsed == 1 && q1->gainedCount == 2
+                 && q1->leftByType[CARD_GUOHECHAIQIAO] == 1 && q1->consumedByType[CARD_GUOHECHAIQIAO] == 1,
+                 "v1212 snapshot4: player counters/ledgers restored");
+        vr.check(q2->lordStance == -37 && g2.seatAt(2)->lordStance == 58 && g2.seatAt(3)->lordStance == 100,
+                 "v1212 snapshot4: lordStance values restored");
+        vr.check(q5->isDead && q5->hp == 0, "v1212 snapshot4: dead flag restored");
+        vr.check(q1->weapon.has_value() && samePhysicalCard(*q1->weapon, wep)
+                 && q1->armor.has_value() && samePhysicalCard(*q1->armor, arm)
+                 && q1->offMount.has_value() && samePhysicalCard(*q1->offMount, off)
+                 && q1->defMount.has_value() && samePhysicalCard(*q1->defMount, def),
+                 "v1212 snapshot4: equipment restored");
+        vr.check(q1->handCards.size() == 3 && samePhysicalCard(q1->handCards[0], d1)
+                 && samePhysicalCard(q1->handCards[1], d2) && samePhysicalCard(q1->handCards[2], g1),
+                 "v1212 snapshot4: hand cards restored");
+        vr.check(q2->judgeArea.size() == 1 && samePhysicalCard(q2->judgeArea[0], judge),
+                 "v1212 snapshot4: judge area restored");
+        vr.check(q1->knownOppHand.size() == 1 && samePhysicalCard(q1->knownOppHand[0], knownCard)
+                 && q1->knownOppOwner.size() == 1 && q1->knownOppOwner[0] == q2,
+                 "v1212 snapshot4: known-card memory restored");
+
+        // (b) 严格键值校验：缺失/重复/未知/非 key=value/非法布尔/非法范围 → 拒绝且目标 Game 逐字节不变
+        auto expectLoadFail = [&](const string& bad, const string& needle, const string& label) {
+            Game t(0x777);
+            string before = t.saveSnapshot();
+            string lerr;
+            bool loaded = t.loadSnapshot(bad, &lerr);
+            vr.check(!loaded, "v1212 snapshot4 rejects " + label);
+            vr.check(lerr.find(needle) != string::npos,
+                     "v1212 snapshot4 " + label + " error contains '" + needle + "': " + lerr);
+            vr.check(t.saveSnapshot() == before, "v1212 snapshot4 " + label + " leaves target unchanged");
+        };
+        expectLoadFail(snapshotRemoveField(snap, "g", "turnNo"), "missing", "missing g field");
+        expectLoadFail(snapshotRemoveField(snap, "pflags", "lordStance"), "missing", "missing pflags field");
+        expectLoadFail(snapshotAppendField(snap, "g", "turnNo=1"), "duplicate", "duplicate g field");
+        expectLoadFail(snapshotAppendField(snap, "pflags", "isLord=1"), "duplicate", "duplicate pflags field");
+        expectLoadFail(snapshotAppendField(snap, "g", "bogus=7"), "unknown", "unknown g field");
+        expectLoadFail(snapshotAppendField(snap, "pflags", "bogus=7"), "unknown", "unknown pflags field");
+        expectLoadFail(snapshotAppendField(snap, "g", "turnNo"), "key=value", "malformed g token");
+        expectLoadFail(snapshotAppendField(snap, "pflags", "=1"), "key=value", "malformed pflags token");
+        expectLoadFail(snapshotReplaceField(snap, "pflags", "isLord", "2"), "must be 0/1", "illegal bool isLord=2");
+        expectLoadFail(snapshotReplaceField(snap, "pflags", "isLord", "-1"), "must be 0/1", "illegal bool isLord=-1");
+        expectLoadFail(snapshotReplaceField(snap, "g", "skipDrawPhase", "2"), "must be 0/1", "illegal g bool skipDrawPhase=2");
+        expectLoadFail(snapshotReplaceField(snap, "g", "omniscientAI", "2"), "omniscientAI", "illegal omniscientAI=2");
+        expectLoadFail(snapshotReplaceField(snap, "pflags", "lordStance", "101"), "lordStance out of range", "lordStance=101");
+        expectLoadFail(snapshotReplaceField(snap, "pflags", "lordStance", "-101"), "lordStance out of range", "lordStance=-101");
+        expectLoadFail(snapshotReplaceField(snap, "pflags", "identity", "99"), "identity out of range", "identity=99");
+        expectLoadFail(snapshotReplaceField(snap, "g", "modeIdx", "99"), "mode index out of range", "modeIdx=99");
+        expectLoadFail(snapshotReplaceField(snap, "g", "nextCardUid", "0"), "nextCardUid out of range", "nextCardUid=0");
+        expectLoadFail(snapshotReplaceField(snap, "g", "turnNo", "abc"), "not a valid integer", "non-integer turnNo=abc");
+        expectLoadFail(snapshotReplaceField(snap, "pflags", "totalDrawn", "-1"), "non-negative", "negative ledger totalDrawn=-1");
+        expectLoadFail(snapshotReplaceField(snap, "g", "turnNo", "99999999999999999999"), "not a valid integer", "overflowing turnNo");
+
+        // (c) 版本拒绝：旧版 1/2/3 与未来版 99
+        const char* badVersions[] = { "1", "2", "3", "99" };
+        for (int i = 0; i < 4; ++i) {
+            string badV = snapshotSetVersion(snap, badVersions[i]);
+            Game tv(0);
+            string verr;
+            vr.check(!tv.loadSnapshot(badV, &verr), string("v1212 snapshot4 rejects SGS_SNAPSHOT ") + badVersions[i]);
+            vr.check(verr.find(string("unsupported snapshot version: ") + badVersions[i]) != string::npos,
+                     string("v1212 snapshot4 version error for ") + badVersions[i] + ": " + verr);
+        }
     }
     { // 脚本输入录制/回放 + delta-debug 自动缩小
         for (int m = 0; m < ModeRegistry::count(); ++m) {

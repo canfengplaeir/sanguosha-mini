@@ -969,7 +969,7 @@ void runVerifyRules(VerifyResult& vr) {
             vr.check(leakCount == 0, "v128 log sanitize: no identity-leaking words before settlement (leaks="
                      + to_string(leakCount) + ", first: " + firstLeak + ")");
         }
-        // (d) 快照 v3：保存/恢复 lordStance 与 omniscientAI；拒绝 v2、越界 lordStance 与非法 omniscientAI 标志
+        // (d) 快照 v4：保存/恢复 lordStance 与 omniscientAI；拒绝旧版本、越界 lordStance 与非法 omniscientAI 标志
         {
             Game g(0x542);
             g.modePreset = true;
@@ -984,58 +984,38 @@ void runVerifyRules(VerifyResult& vr) {
             g.seatAt(2)->lordStance = 58;
             g.omniscientAI = true;
             string snap = g.saveSnapshot();
-            vr.check(snap.compare(0, 15, "SGS_SNAPSHOT 3\n") == 0, "v128 snapshot: header is SGS_SNAPSHOT 3");
+            vr.check(snap.compare(0, 15, "SGS_SNAPSHOT 4\n") == 0, "v128 snapshot: header is SGS_SNAPSHOT 4");
             Game g2(0);
             string err;
-            vr.check(g2.loadSnapshot(snap, &err), "v128 snapshot: v3 loads: " + err);
+            vr.check(g2.loadSnapshot(snap, &err), "v128 snapshot: v4 loads: " + err);
             vr.check(g2.omniscientAI, "v128 snapshot: omniscientAI restored");
             vr.check(g2.p2->lordStance == -37 && g2.seatAt(2)->lordStance == 58, "v128 snapshot: lordStance restored");
-            vr.check(g2.saveSnapshot() == snap, "v128 snapshot: v3 round-trip stable");
+            vr.check(g2.saveSnapshot() == snap, "v128 snapshot: v4 round-trip stable");
             string ierr;
             vr.check(g2.validateInvariants(&ierr), "v128 snapshot: loaded state invariants: " + ierr);
             // 拒绝旧版本 v2
-            string v2 = "SGS_SNAPSHOT 2\n" + snap.substr(snap.find('\n') + 1);
+            string v2 = snapshotSetVersion(snap, "2");
             Game g3(0);
             string err3;
             vr.check(!g3.loadSnapshot(v2, &err3), "v128 snapshot: rejects v2 snapshot");
             vr.check(err3.find("unsupported snapshot version: 2") != string::npos,
                      "v128 snapshot: v2 error message: " + err3);
-            // 拒绝越界 lordStance（把首个 pflags 行末位改成 101）
-            string bad = snap;
-            size_t pf = bad.find("\npflags ");
-            size_t lineStart = (pf == string::npos) ? string::npos : pf + 1;
-            vr.check(lineStart != string::npos, "v128 snapshot: pflags line located");
-            if (lineStart != string::npos) {
-                size_t lineEnd = bad.find('\n', lineStart);
-                if (lineEnd == string::npos) lineEnd = bad.size();
-                string line = bad.substr(lineStart, lineEnd - lineStart);
-                size_t lastSp = line.rfind(' ');
-                line = line.substr(0, lastSp + 1) + "101";
-                bad.replace(lineStart, lineEnd - lineStart, line);
-                Game g4(0);
-                string err4;
-                vr.check(!g4.loadSnapshot(bad, &err4), "v128 snapshot: rejects out-of-range lordStance");
-                vr.check(err4.find("lordStance out of range") != string::npos,
-                         "v128 snapshot: lordStance error message: " + err4);
-            }
-            // 拒绝非法 omniscientAI 标志（g 行末位写 2）
-            string badG = snap;
-            size_t gs = badG.find("\ng ");
-            gs = (gs == string::npos) ? string::npos : gs + 1;
-            vr.check(gs != string::npos, "v128 snapshot: g line located");
-            if (gs != string::npos) {
-                size_t ge = badG.find('\n', gs);
-                if (ge == string::npos) ge = badG.size();
-                string gline = badG.substr(gs, ge - gs);
-                size_t lastSp = gline.rfind(' ');
-                gline = gline.substr(0, lastSp + 1) + "2";
-                badG.replace(gs, ge - gs, gline);
-                Game g5(0);
-                string err5;
-                vr.check(!g5.loadSnapshot(badG, &err5), "v128 snapshot: rejects invalid omniscientAI flag");
-                vr.check(err5.find("omniscientAI") != string::npos,
-                         "v128 snapshot: omniscientAI error message: " + err5);
-            }
+            // 拒绝越界 lordStance（v4 键值字段 lordStance=101）
+            string bad = snapshotReplaceField(snap, "pflags", "lordStance", "101");
+            vr.check(bad != snap, "v128 snapshot: pflags lordStance field located");
+            Game g4(0);
+            string err4;
+            vr.check(!g4.loadSnapshot(bad, &err4), "v128 snapshot: rejects out-of-range lordStance");
+            vr.check(err4.find("lordStance out of range") != string::npos,
+                     "v128 snapshot: lordStance error message: " + err4);
+            // 拒绝非法 omniscientAI 标志（v4 键值字段 omniscientAI=2）
+            string badG = snapshotReplaceField(snap, "g", "omniscientAI", "2");
+            vr.check(badG != snap, "v128 snapshot: g omniscientAI field located");
+            Game g5(0);
+            string err5;
+            vr.check(!g5.loadSnapshot(badG, &err5), "v128 snapshot: rejects invalid omniscientAI flag");
+            vr.check(err5.find("omniscientAI") != string::npos,
+                     "v128 snapshot: omniscientAI error message: " + err5);
         }
     }
     { // 【v1.2.11】统一伤害上下文：DamageContextGuard 嵌套恢复 + dealSkillDamage 不误触发【奸雄】
@@ -1192,5 +1172,69 @@ void runVerifyRules(VerifyResult& vr) {
                 }
             }
         }
+    }
+    { // 【v1.2.12】GeneralRegistry 0..27 名称/势力/体力/标将池顺序锁定（按势力拆分后注册下标不得漂移）
+        struct ExpectedGeneral { const char* name; int faction; int maxHp; bool inPool; };
+        static const ExpectedGeneral expected[28] = {
+            { "无名武将", 0, 5, false },  // 0
+            { "关羽", 2, 4, true },      // 1
+            { "张飞", 2, 4, true },      // 2
+            { "赵云", 2, 4, true },      // 3
+            { "马超", 2, 4, true },      // 4
+            { "黄忠", 2, 4, true },      // 5
+            { "孙权", 3, 4, true },      // 6
+            { "甘宁", 3, 4, true },      // 7
+            { "黄盖", 3, 4, true },      // 8
+            { "甄姬", 1, 3, true },      // 9
+            { "郭嘉", 1, 3, true },      // 10
+            { "曹操", 1, 4, true },      // 11
+            { "张辽", 1, 4, true },      // 12
+            { "诸葛亮", 2, 3, true },    // 13
+            { "吕布", 0, 4, true },      // 14
+            { "夏侯惇", 1, 4, true },    // 15
+            { "陆逊", 3, 3, true },      // 16
+            { "司马懿", 1, 3, true },    // 17
+            { "许褚", 1, 4, true },      // 18
+            { "大乔", 3, 3, true },      // 19
+            { "袁术", 0, 4, true },      // 20
+            { "刘备", 2, 4, true },      // 21
+            { "黄月英", 2, 3, true },    // 22
+            { "孙尚香", 3, 3, true },    // 23
+            { "吕蒙", 3, 4, true },      // 24
+            { "华佗", 0, 3, true },      // 25
+            { "貂蝉", 0, 3, true },      // 26
+            { "周瑜", 3, 3, true },      // 27
+        };
+        vr.check(GeneralRegistry::count() == 28, "v1212 general registry: exactly 28 entries");
+        bool orderOk = true;
+        for (int i = 0; i < 28; ++i) {
+            General* gen = GeneralRegistry::get(i);
+            if (gen == NULL || gen->name() != expected[i].name || gen->faction() != expected[i].faction
+                || gen->maxHp() != expected[i].maxHp || gen->inStandardPool() != expected[i].inPool) {
+                orderOk = false;
+            }
+        }
+        vr.check(orderOk, "v1212 general registry: index 0..27 name/faction/maxHp/pool order locked");
+        // 标将池 27 名具名武将（不含 0 号占位）且顺序与注册表一致
+        GeneralPool* stdp = GeneralPoolRegistry::standard();
+        bool stdOk = (stdp != NULL && stdp->size() == 27);
+        vr.check(stdp != NULL && stdp->size() == 27, "v1212 general registry: standard pool has 27 named generals");
+        if (stdp != NULL) {
+            for (int k = 0; k < 27 && k < stdp->size(); ++k) {
+                if (stdp->members[k] != k + 1) { stdOk = false; break; }
+            }
+        }
+        vr.check(stdOk, "v1212 general registry: standard pool indices are 1..27 in order");
+        // 性别/关键技能标签抽查（防止按势力拆分时遗漏或互换）
+        vr.check(GeneralRegistry::get(0) != NULL && !GeneralRegistry::get(0)->inStandardPool()
+                 && GeneralRegistry::get(1)->convertTag() == "武圣"
+                 && GeneralRegistry::get(3)->convertTag() == "龙胆"
+                 && GeneralRegistry::get(13)->hasGuanxing() && GeneralRegistry::get(13)->hasKongcheng()
+                 && GeneralRegistry::get(27)->hasYingzi() && GeneralRegistry::get(27)->isFanjian()
+                 && GeneralRegistry::get(9)->isQingguo() && GeneralRegistry::get(11)->isJianxiong()
+                 && GeneralRegistry::get(14)->isWushuang() && GeneralRegistry::get(20)->hasWeidi()
+                 && GeneralRegistry::get(23)->isFemale() && GeneralRegistry::get(26)->isFemale()
+                 && !GeneralRegistry::get(1)->isFemale(),
+                 "v1212 general registry: key skill flags survived faction split");
     }
 }

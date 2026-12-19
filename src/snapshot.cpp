@@ -6,10 +6,14 @@
 //     不满足即视为损坏快照并返回 false；
 //   · 快照粒度：完整回合边界（Game::runLoop 每次调用 turnBoundaryHook 时）。
 //     该时刻没有任何规则结算栈在运行，恢复后从下一座位继续 runLoop 即可逐字节复现后续对局。
-// 版本：SGS_SNAPSHOT 3（在 v2 基础上新增身份局公开信息信念 lordStance 与全知视角开关 omniscientAI；
-//       字段增减必须同时提升版本号，旧版本快照将被拒绝加载）。
+// 版本：SGS_SNAPSHOT 4（v1.2.12：g 行与 pflags 行由位置参数升级为自描述的 key=value 字段，
+//       严格校验必填键恰好一次/未知键/非法布尔/整型范围；loadSnapshot 使用轻量 staging 构造，
+//       不再创建默认 Player 或构建/洗牌牌堆；旧版本 1/2/3 与未知未来版本均被拒绝）。
 #include "game.h"
+#include <climits>
 #include <iomanip>
+#include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -84,11 +88,111 @@ bool readCardFields(istringstream& is, Card& c, string& err) {
     return true;
 }
 
+// ==================== 键值字段读写辅助（v1.2.12 SGS_SNAPSHOT 4） ====================
+// g 行与 pflags 行使用自描述的 key=value 字段，替代易错的位置下标数组（旧 int b[20]）：
+//   · 写入统一经 KvOut：按调用顺序输出 ` key=value`，布尔输出 0/1；
+//   · 读取统一经 KvIn：解析为 map 并记录已消费键：
+//       - 每个 token 必须是 key=value（键/值非空、值中不含 '='），否则报错；
+//       - 同一键重复出现立即报错（duplicate field）；未知键由 finish() 报错（unknown field）；
+//       - 必填键缺失由 readInt/readBool 报错（missing field）；
+//       - 布尔字段严格限定 "0"/"1"；整型字段严格十进制解析（拒绝非数字/溢出）。
+class KvOut {
+public:
+    explicit KvOut(const char* kw) { os << kw; }
+    void i(const char* key, int v) { os << ' ' << key << '=' << v; }
+    void u64(const char* key, unsigned long long v) { os << ' ' << key << '=' << v; }
+    void b(const char* key, bool v) { os << ' ' << key << '=' << (v ? 1 : 0); }
+    std::string str() const { return os.str(); }
+private:
+    std::ostringstream os;
+};
+
+bool parseStrictLongLong(const std::string& s, long long& out) {
+    if (s.empty()) return false;
+    size_t i = 0;
+    bool neg = false;
+    if (s[i] == '-') { neg = true; ++i; if (i >= s.size()) return false; }
+    const unsigned long long posLimit = 9223372036854775807ULL;
+    const unsigned long long negLimit = posLimit + 1ULL;
+    const unsigned long long limit = neg ? negLimit : posLimit;
+    unsigned long long acc = 0;
+    for (; i < s.size(); ++i) {
+        char ch = s[i];
+        if (ch < '0' || ch > '9') return false;
+        unsigned d = (unsigned)(ch - '0');
+        if (acc > (limit - d) / 10ULL) return false;
+        acc = acc * 10ULL + d;
+    }
+    if (neg) out = (acc == negLimit) ? (-9223372036854775807LL - 1LL) : -(long long)acc;
+    else out = (long long)acc;
+    return true;
+}
+
+class KvIn {
+public:
+    bool parse(istringstream& is, const std::string& ctx, std::string& err) {
+        vals.clear();
+        used.clear();
+        std::string tok;
+        while (is >> tok) {
+            size_t eq = tok.find('=');
+            if (eq == std::string::npos || eq == 0 || eq == tok.size() - 1 || tok.find('=', eq + 1) != std::string::npos) {
+                err = ctx + ": field is not key=value: " + tok;
+                return false;
+            }
+            std::string k = tok.substr(0, eq);
+            std::string v = tok.substr(eq + 1);
+            if (vals.count(k) != 0) {
+                err = ctx + ": duplicate field: " + k;
+                return false;
+            }
+            vals[k] = v;
+        }
+        return true;
+    }
+    bool readInt(const char* key, int& out, const std::string& ctx, std::string& err) {
+        std::map<std::string, std::string>::const_iterator it = vals.find(key);
+        if (it == vals.end()) { err = ctx + ": missing field: " + key; return false; }
+        used.insert(key);
+        long long v = 0;
+        if (!parseStrictLongLong(it->second, v) || v < (long long)INT_MIN || v > (long long)INT_MAX) {
+            err = ctx + ": field " + key + " is not a valid integer: " + it->second;
+            return false;
+        }
+        out = (int)v;
+        return true;
+    }
+    bool readBool(const char* key, bool& out, const std::string& ctx, std::string& err) {
+        std::map<std::string, std::string>::const_iterator it = vals.find(key);
+        if (it == vals.end()) { err = ctx + ": missing field: " + key; return false; }
+        used.insert(key);
+        if (it->second != "0" && it->second != "1") {
+            if (std::string(key) == "omniscientAI") err = ctx + ": omniscientAI flag must be 0/1";
+            else err = ctx + ": field " + key + " must be 0/1";
+            return false;
+        }
+        out = (it->second == "1");
+        return true;
+    }
+    bool finish(const std::string& ctx, std::string& err) const {
+        for (std::map<std::string, std::string>::const_iterator it = vals.begin(); it != vals.end(); ++it) {
+            if (used.count(it->first) == 0) {
+                err = ctx + ": unknown field: " + it->first;
+                return false;
+            }
+        }
+        return true;
+    }
+private:
+    std::map<std::string, std::string> vals;
+    std::set<std::string> used;
+};
+
 } // namespace
 
 string Game::saveSnapshot() const {
     ostringstream os;
-    os << "SGS_SNAPSHOT 3\n";
+    os << "SGS_SNAPSHOT 4\n";
     os << "rng " << rng.s[0] << ' ' << rng.s[1] << ' ' << rng.s[2] << ' ' << rng.s[3] << "\n";
     int modeIdx = 0;
     for (int i = 0; i < ModeRegistry::count(); ++i) {
@@ -99,14 +203,26 @@ string Game::saveSnapshot() const {
         for (size_t i = 0; i < seatOrder.size(); ++i) if (seatOrder[i] == p) return (int)i + 1;
         return 0;
     };
-    os << "g " << turnNo << ' ' << loopIdx << ' ' << loopRounds << ' '
-       << (skipDrawPhase ? 1 : 0) << ' ' << (skipPlayPhase ? 1 : 0) << ' '
-       << (chainLock ? 1 : 0) << ' ' << (teamMode ? 1 : 0) << ' '
-       << (deckWithMounts ? 1 : 0) << ' ' << (forceAllAI ? 1 : 0) << ' '
-       << (modePreset ? 1 : 0) << ' ' << forcedPickIdx << ' ' << nextCardUid << ' '
-       << modeIdx << ' ' << (hasDamageCard ? 1 : 0) << ' '
-       << seatOf(currentTurnPlayer) << ' ' << seatOf(currentDamageSource) << ' '
-       << seatOf(lordPlayer) << ' ' << (omniscientAI ? 1 : 0) << "\n";
+    KvOut gv("g");
+    gv.i("turnNo", turnNo);
+    gv.i("loopIdx", loopIdx);
+    gv.i("loopRounds", loopRounds);
+    gv.b("skipDrawPhase", skipDrawPhase);
+    gv.b("skipPlayPhase", skipPlayPhase);
+    gv.b("chainLock", chainLock);
+    gv.b("teamMode", teamMode);
+    gv.b("deckWithMounts", deckWithMounts);
+    gv.b("forceAllAI", forceAllAI);
+    gv.b("modePreset", modePreset);
+    gv.i("forcedPickIdx", forcedPickIdx);
+    gv.i("nextCardUid", nextCardUid);
+    gv.i("modeIdx", modeIdx);
+    gv.b("hasDamageCard", hasDamageCard);
+    gv.i("currentTurnSeat", seatOf(currentTurnPlayer));
+    gv.i("currentDamageSourceSeat", seatOf(currentDamageSource));
+    gv.i("lordSeat", seatOf(lordPlayer));
+    gv.b("omniscientAI", omniscientAI);
+    os << gv.str() << "\n";
     os << "damagecard ";
     writeCard(os, currentDamageCard);
     os << "\n";
@@ -124,19 +240,33 @@ string Game::saveSnapshot() const {
         }
         os << "pattr " << gi << ' ' << (p->isAI ? 1 : 0) << ' ' << p->hp << ' ' << p->maxHp << ' '
            << p->seat << ' ' << p->team << ' ' << p->distMod << ' ' << p->defDistMod << "\n";
-        os << "pflags " << (int)p->identity << ' ' << (p->isLord ? 1 : 0) << ' '
-           << (p->hasUsedJiu ? 1 : 0) << ' ' << (p->isJiuActive ? 1 : 0) << ' '
-           << (p->luoyiActive ? 1 : 0) << ' ' << (p->usedShaThisTurn ? 1 : 0) << ' '
-           << p->rendenGiven << ' ' << (p->rendenHealed ? 1 : 0) << ' '
-           << (p->jieyinUsed ? 1 : 0) << ' ' << (p->qingnangUsed ? 1 : 0) << ' '
-           << (p->lijianUsed ? 1 : 0) << ' ' << (p->fanjianUsed ? 1 : 0) << ' '
-           << (p->jijiangTried ? 1 : 0) << ' '
-           << p->aiTriedMask << ' ' << p->shaUsedCount << ' '
-           << (p->zhihengUsed ? 1 : 0) << ' ' << (p->chained ? 1 : 0) << ' '
-           << (p->ignoreArmorNow ? 1 : 0) << ' ' << (p->isDead ? 1 : 0) << ' '
-           << (p->handFresh ? 1 : 0) << ' ' << p->shownCount << ' '
-           << p->totalDrawn << ' ' << p->totalUsed << ' ' << p->gainedCount << ' '
-           << p->lordStance << "\n";
+        KvOut pv("pflags");
+        pv.i("identity", (int)p->identity);
+        pv.b("isLord", p->isLord);
+        pv.b("hasUsedJiu", p->hasUsedJiu);
+        pv.b("isJiuActive", p->isJiuActive);
+        pv.b("luoyiActive", p->luoyiActive);
+        pv.b("usedShaThisTurn", p->usedShaThisTurn);
+        pv.i("rendenGiven", p->rendenGiven);
+        pv.b("rendenHealed", p->rendenHealed);
+        pv.b("jieyinUsed", p->jieyinUsed);
+        pv.b("qingnangUsed", p->qingnangUsed);
+        pv.b("lijianUsed", p->lijianUsed);
+        pv.b("fanjianUsed", p->fanjianUsed);
+        pv.b("jijiangTried", p->jijiangTried);
+        pv.i("aiTriedMask", p->aiTriedMask);
+        pv.i("shaUsedCount", p->shaUsedCount);
+        pv.b("zhihengUsed", p->zhihengUsed);
+        pv.b("chained", p->chained);
+        pv.b("ignoreArmorNow", p->ignoreArmorNow);
+        pv.b("isDead", p->isDead);
+        pv.b("handFresh", p->handFresh);
+        pv.i("shownCount", p->shownCount);
+        pv.i("totalDrawn", p->totalDrawn);
+        pv.i("totalUsed", p->totalUsed);
+        pv.i("gainedCount", p->gainedCount);
+        pv.i("lordStance", p->lordStance);
+        os << pv.str() << "\n";
         os << "pcounts";
         for (int t = 0; t < CARD_TYPE_COUNT; ++t) os << ' ' << p->leftByType[t];
         os << "\n";
@@ -198,7 +328,7 @@ bool Game::loadSnapshot(const string& text, string* error) {
     {
         istringstream is;
         if (!expect("SGS_SNAPSHOT", is) || !(is >> version)) return fail("bad snapshot header");
-        if (version != 3) return fail("unsupported snapshot version: " + to_string(version));
+        if (version != 4) return fail("unsupported snapshot version: " + to_string(version));
     }
     {
         istringstream is;
@@ -207,19 +337,37 @@ bool Game::loadSnapshot(const string& text, string* error) {
     }
     {
         istringstream is;
-        int sd = 0, sp = 0, cl = 0, tm = 0, wm = 0, fa = 0, mp = 0, hd = 0, omni = 0;
         if (!expect("g", is)) return fail("missing g line");
-        if (!(is >> d.turnNo >> d.loopIdx >> d.loopRounds >> sd >> sp >> cl >> tm >> wm >> fa >> mp
-                 >> d.forcedPickIdx >> d.nextCardUid >> d.modeIdx >> hd
-                 >> d.currentTurnSeat >> d.currentDamageSourceSeat >> d.lordSeat >> omni))
-            return fail("bad g line fields");
-        if (omni != 0 && omni != 1) return fail("omniscientAI flag must be 0/1");
-        d.skipDrawPhase = (sd != 0); d.skipPlayPhase = (sp != 0); d.chainLock = (cl != 0);
-        d.teamMode = (tm != 0); d.deckWithMounts = (wm != 0); d.forceAllAI = (fa != 0);
-        d.modePreset = (mp != 0); d.hasDamageCard = (hd != 0);
-        d.omniscientAI = (omni != 0);
-        if (d.modeIdx < 0 || d.modeIdx >= ModeRegistry::count()) return fail("mode index out of range");
-        if (d.nextCardUid < 1) return fail("nextCardUid out of range");
+        KvIn kv;
+        string kerr;
+        if (!kv.parse(is, "g", kerr)) return fail(kerr);
+        bool ok = true;
+        ok = ok && kv.readInt("turnNo", d.turnNo, "g", kerr);
+        ok = ok && kv.readInt("loopIdx", d.loopIdx, "g", kerr);
+        ok = ok && kv.readInt("loopRounds", d.loopRounds, "g", kerr);
+        ok = ok && kv.readBool("skipDrawPhase", d.skipDrawPhase, "g", kerr);
+        ok = ok && kv.readBool("skipPlayPhase", d.skipPlayPhase, "g", kerr);
+        ok = ok && kv.readBool("chainLock", d.chainLock, "g", kerr);
+        ok = ok && kv.readBool("teamMode", d.teamMode, "g", kerr);
+        ok = ok && kv.readBool("deckWithMounts", d.deckWithMounts, "g", kerr);
+        ok = ok && kv.readBool("forceAllAI", d.forceAllAI, "g", kerr);
+        ok = ok && kv.readBool("modePreset", d.modePreset, "g", kerr);
+        ok = ok && kv.readInt("forcedPickIdx", d.forcedPickIdx, "g", kerr);
+        ok = ok && kv.readInt("nextCardUid", d.nextCardUid, "g", kerr);
+        ok = ok && kv.readInt("modeIdx", d.modeIdx, "g", kerr);
+        ok = ok && kv.readBool("hasDamageCard", d.hasDamageCard, "g", kerr);
+        ok = ok && kv.readInt("currentTurnSeat", d.currentTurnSeat, "g", kerr);
+        ok = ok && kv.readInt("currentDamageSourceSeat", d.currentDamageSourceSeat, "g", kerr);
+        ok = ok && kv.readInt("lordSeat", d.lordSeat, "g", kerr);
+        ok = ok && kv.readBool("omniscientAI", d.omniscientAI, "g", kerr);
+        if (!ok) return fail(kerr);
+        if (d.turnNo < 0) return fail("g: turnNo out of range");
+        if (d.loopIdx < 0) return fail("g: loopIdx out of range");
+        if (d.loopRounds < 0) return fail("g: loopRounds out of range");
+        if (d.forcedPickIdx < -1) return fail("g: forcedPickIdx out of range");
+        if (d.nextCardUid < 1) return fail("g: nextCardUid out of range");
+        if (d.modeIdx < 0 || d.modeIdx >= ModeRegistry::count()) return fail("g: mode index out of range");
+        if (!kv.finish("g", kerr)) return fail(kerr);
     }
     {
         istringstream is;
@@ -271,19 +419,47 @@ bool Game::loadSnapshot(const string& text, string* error) {
         {
             istringstream is;
             if (!expect("pflags", is)) return fail("missing pflags line");
-            int id = 0, b[20];
-            if (!(is >> id >> b[0] >> b[1] >> b[2] >> b[3] >> b[4] >> p.rendenGiven >> b[5]
-                     >> b[6] >> b[7] >> b[8] >> b[9] >> b[10] >> p.aiTriedMask >> p.shaUsedCount
-                     >> b[11] >> b[12] >> b[13] >> b[14] >> b[15] >> p.shownCount
-                     >> p.totalDrawn >> p.totalUsed >> p.gainedCount >> p.lordStance))
-                return fail("bad pflags fields");
-            if (p.lordStance < -100 || p.lordStance > 100) return fail("lordStance out of range");
-            for (int i = 0; i < 16; ++i) if (b[i] != 0 && b[i] != 1) return fail("pflags bool must be 0/1");
+            KvIn kv;
+            string kerr;
+            if (!kv.parse(is, "pflags", kerr)) return fail(kerr);
+            int id = 0;
+            bool ok = true;
+            ok = ok && kv.readInt("identity", id, "pflags", kerr);
+            ok = ok && kv.readBool("isLord", p.isLord, "pflags", kerr);
+            ok = ok && kv.readBool("hasUsedJiu", p.hasUsedJiu, "pflags", kerr);
+            ok = ok && kv.readBool("isJiuActive", p.isJiuActive, "pflags", kerr);
+            ok = ok && kv.readBool("luoyiActive", p.luoyiActive, "pflags", kerr);
+            ok = ok && kv.readBool("usedShaThisTurn", p.usedShaThisTurn, "pflags", kerr);
+            ok = ok && kv.readInt("rendenGiven", p.rendenGiven, "pflags", kerr);
+            ok = ok && kv.readBool("rendenHealed", p.rendenHealed, "pflags", kerr);
+            ok = ok && kv.readBool("jieyinUsed", p.jieyinUsed, "pflags", kerr);
+            ok = ok && kv.readBool("qingnangUsed", p.qingnangUsed, "pflags", kerr);
+            ok = ok && kv.readBool("lijianUsed", p.lijianUsed, "pflags", kerr);
+            ok = ok && kv.readBool("fanjianUsed", p.fanjianUsed, "pflags", kerr);
+            ok = ok && kv.readBool("jijiangTried", p.jijiangTried, "pflags", kerr);
+            ok = ok && kv.readInt("aiTriedMask", p.aiTriedMask, "pflags", kerr);
+            ok = ok && kv.readInt("shaUsedCount", p.shaUsedCount, "pflags", kerr);
+            ok = ok && kv.readBool("zhihengUsed", p.zhihengUsed, "pflags", kerr);
+            ok = ok && kv.readBool("chained", p.chained, "pflags", kerr);
+            ok = ok && kv.readBool("ignoreArmorNow", p.ignoreArmorNow, "pflags", kerr);
+            ok = ok && kv.readBool("isDead", p.isDead, "pflags", kerr);
+            ok = ok && kv.readBool("handFresh", p.handFresh, "pflags", kerr);
+            ok = ok && kv.readInt("shownCount", p.shownCount, "pflags", kerr);
+            ok = ok && kv.readInt("totalDrawn", p.totalDrawn, "pflags", kerr);
+            ok = ok && kv.readInt("totalUsed", p.totalUsed, "pflags", kerr);
+            ok = ok && kv.readInt("gainedCount", p.gainedCount, "pflags", kerr);
+            ok = ok && kv.readInt("lordStance", p.lordStance, "pflags", kerr);
+            if (!ok) return fail(kerr);
+            if (id < (int)ID_NONE || id > (int)ID_RENEGADE) return fail("pflags: identity out of range");
+            if (p.lordStance < -100 || p.lordStance > 100) return fail("pflags: lordStance out of range");
+            if (p.rendenGiven < 0) return fail("pflags: rendenGiven must be non-negative");
+            if (p.aiTriedMask < 0) return fail("pflags: aiTriedMask must be non-negative");
+            if (p.shaUsedCount < 0) return fail("pflags: shaUsedCount must be non-negative");
+            if (p.shownCount < -1) return fail("pflags: shownCount out of range");
+            if (p.totalDrawn < 0 || p.totalUsed < 0 || p.gainedCount < 0)
+                return fail("pflags: ledger counters must be non-negative");
+            if (!kv.finish("pflags", kerr)) return fail(kerr);
             p.identity = id;
-            p.isLord = b[0]; p.hasUsedJiu = b[1]; p.isJiuActive = b[2]; p.luoyiActive = b[3];
-            p.usedShaThisTurn = b[4]; p.rendenHealed = b[5]; p.jieyinUsed = b[6]; p.qingnangUsed = b[7];
-            p.lijianUsed = b[8]; p.fanjianUsed = b[9]; p.jijiangTried = b[10]; p.zhihengUsed = b[11];
-            p.chained = b[12]; p.ignoreArmorNow = b[13]; p.isDead = b[14]; p.handFresh = b[15];
         }
         for (int arr = 0; arr < 2; ++arr) {
             istringstream is;
@@ -349,16 +525,8 @@ bool Game::loadSnapshot(const string& text, string* error) {
 
     // ---------- 在临时 Game 中构建完整状态并校验，全部通过后才提交到 *this ----------
     // 这样解析失败 / 不变量校验失败时，目标 Game（含 turnBoundaryHook）逐字节保持不变。
-    Game staging(0);
-    staging.seatOrder.clear();
-    staging.extraOwners.clear();
-    staging.p1Owner.reset();
-    staging.p2Owner.reset();
-    staging.p1 = NULL;
-    staging.p2 = NULL;
-    staging.currentTurnPlayer = NULL;
-    staging.currentDamageSource = NULL;
-    staging.lordPlayer = NULL;
+    // v1.2.12：使用轻量 staging 构造（不创建默认 Player、不构建/洗牌牌堆），显著降低每次加载开销。
+    Game staging(SnapshotStagingTag{});
     for (int s = 0; s < seatN; ++s) {
         const SnapPlayerData& sp = d.players[s];
         std::unique_ptr<Player> owned(new Player(sp.name, sp.maxHp, sp.isAI, &staging));

@@ -23,6 +23,21 @@ addSeat(p2);
 initDeck();
 }
 
+// 快照加载专用轻量构造（v1.2.12）：不创建默认 Player、不调用 initDeck() 构建与洗牌牌堆；
+// 仅把无类内默认值的指针/标量/计数初始化为安全零值，随后由 Game::loadSnapshot() 填充完整状态并校验。
+Game::Game(SnapshotStagingTag)
+: p1(NULL), p2(NULL), currentTurnPlayer(NULL) {
+skipDrawPhase = false;
+skipPlayPhase = false;
+chainLock = false;
+turnNo = 0;
+mode = ModeRegistry::get(0);
+currentDamageSource = NULL;
+lordPlayer = NULL;
+cardNumTotal = 0;
+for (int i = 0; i < CARD_TYPE_COUNT; ++i) cardNum[i] = 0;
+}
+
 bool Game::isIdentityMode() const { return mode != NULL && mode->identityMode(); }
 bool Game::isMultiPlayerMode() const { return teamMode || isIdentityMode(); }
 

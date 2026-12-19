@@ -129,6 +129,12 @@ int loopRounds = 0; // 已完成/正在进行的回合计数（与 turnNo 同步
 std::function<void(Game&)> turnBoundaryHook;
 Game();
 explicit Game(std::uint64_t seed);
+private:
+// 快照加载专用标签与轻量构造（v1.2.12）：仅初始化空状态，不创建默认 Player、不构建/洗牌牌堆；
+// 仅供 Game::loadSnapshot() 的临时 staging 对象使用，随后填充完整快照状态并通过不变量校验。
+struct SnapshotStagingTag {};
+explicit Game(SnapshotStagingTag);
+public:
 int randomInt(int n) { return rng.below(n); }
 Player* otherPlayer(Player* p);
 bool isIdentityMode() const;    // 当前是否为身份局模式（5 / 8 人）

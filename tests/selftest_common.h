@@ -435,6 +435,93 @@ inline SnapshotResume resumeFromSnapshot(const std::string& snap) {
     return r;
 }
 
+// —— v1.2.12 SGS_SNAPSHOT 4 键值行辅助：g / pflags 行为自描述 key=value 字段 ——
+inline std::vector<std::string> snapshotSplitLines(const std::string& snap) {
+    std::vector<std::string> lines;
+    std::string cur;
+    for (size_t i = 0; i < snap.size(); ++i) {
+        if (snap[i] == '\n') { lines.push_back(cur); cur.clear(); }
+        else cur += snap[i];
+    }
+    if (!cur.empty()) lines.push_back(cur);
+    return lines;
+}
+
+inline std::string snapshotJoinLines(const std::vector<std::string>& lines) {
+    std::string out;
+    for (size_t i = 0; i < lines.size(); ++i) { out += lines[i]; out += '\n'; }
+    return out;
+}
+
+// 在第一条以 lineKw 开头的行（如 "g" / "pflags"）中替换 key=value；键不存在则追加到行尾
+inline std::string snapshotReplaceField(const std::string& snap, const std::string& lineKw,
+                                        const std::string& key, const std::string& newValue) {
+    std::vector<std::string> lines = snapshotSplitLines(snap);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::istringstream is(lines[i]);
+        std::string kw;
+        if (!(is >> kw) || kw != lineKw) continue;
+        std::vector<std::string> toks;
+        std::string tok;
+        while (is >> tok) toks.push_back(tok);
+        std::string prefix = key + "=";
+        bool replaced = false;
+        for (size_t k = 0; k < toks.size(); ++k) {
+            if (toks[k].compare(0, prefix.size(), prefix) == 0) {
+                toks[k] = prefix + newValue;
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) toks.push_back(prefix + newValue);
+        std::string rebuilt = kw;
+        for (size_t k = 0; k < toks.size(); ++k) rebuilt += " " + toks[k];
+        lines[i] = rebuilt;
+        break;
+    }
+    return snapshotJoinLines(lines);
+}
+
+// 在第一条以 lineKw 开头的行中删除 key=value 字段（构造“缺失必填键”的损坏快照）
+inline std::string snapshotRemoveField(const std::string& snap, const std::string& lineKw, const std::string& key) {
+    std::vector<std::string> lines = snapshotSplitLines(snap);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::istringstream is(lines[i]);
+        std::string kw;
+        if (!(is >> kw) || kw != lineKw) continue;
+        std::string prefix = key + "=";
+        std::string rebuilt = kw;
+        std::string tok;
+        while (is >> tok) {
+            if (tok.compare(0, prefix.size(), prefix) == 0) continue;
+            rebuilt += " " + tok;
+        }
+        lines[i] = rebuilt;
+        break;
+    }
+    return snapshotJoinLines(lines);
+}
+
+// 在第一条以 lineKw 开头的行尾追加一个原始 token（可构造重复键 / 未知键 / 非 key=value 等损坏快照）
+inline std::string snapshotAppendField(const std::string& snap, const std::string& lineKw, const std::string& token) {
+    std::vector<std::string> lines = snapshotSplitLines(snap);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::istringstream is(lines[i]);
+        std::string kw;
+        if (!(is >> kw) || kw != lineKw) continue;
+        lines[i] += " " + token;
+        break;
+    }
+    return snapshotJoinLines(lines);
+}
+
+// 替换快照首行版本号（如 "3" / "2" / "99"）
+inline std::string snapshotSetVersion(const std::string& snap, const std::string& versionToken) {
+    std::vector<std::string> lines = snapshotSplitLines(snap);
+    if (!lines.empty()) lines[0] = "SGS_SNAPSHOT " + versionToken;
+    return snapshotJoinLines(lines);
+}
+
 // 把快照中第二张牌的 uid 改成第一张牌的 uid（构造违反不变量“uid 唯一”的损坏快照）
 inline std::string corruptSnapshotDuplicateUid(const std::string& snap) {
     std::vector<std::string> lines;
@@ -489,38 +576,9 @@ inline std::string corruptSnapshotFirstPlayerHp(const std::string& snap, int bad
     return out;
 }
 
-// 修改快照 g 行的牌堆配置位（wm），构造“牌堆配置与牌张数不一致”的损坏快照
+// 修改快照 g 行的牌堆配置键 deckWithMounts（v4 键值格式），构造“牌堆配置与牌张数不一致”的损坏快照
 inline std::string corruptSnapshotDeckFlag(const std::string& snap, bool withMounts) {
-    std::vector<std::string> lines;
-    std::string cur;
-    for (size_t i = 0; i < snap.size(); ++i) {
-        if (snap[i] == '\n') { lines.push_back(cur); cur.clear(); }
-        else cur += snap[i];
-    }
-    if (!cur.empty()) lines.push_back(cur);
-    for (size_t i = 0; i < lines.size(); ++i) {
-        std::istringstream is(lines[i]);
-        std::string kw;
-        if (!(is >> kw) || kw != "g") continue;
-        int turnNo = 0, loopIdx = 0, loopRounds = 0, sd = 0, sp = 0, cl = 0, tm = 0, wm = 0;
-        int fa = 0, mp = 0, forcedPickIdx = 0, nextCardUid = 0, modeIdx = 0, hd = 0;
-        int turnSeat = 0, damageSeat = 0, lordSeat = 0, omni = 0;
-        if (!(is >> turnNo >> loopIdx >> loopRounds >> sd >> sp >> cl >> tm >> wm >> fa >> mp
-                 >> forcedPickIdx >> nextCardUid >> modeIdx >> hd >> turnSeat >> damageSeat >> lordSeat >> omni))
-            continue;
-        wm = withMounts ? 1 : 0;
-        std::ostringstream os;
-        os << "g " << turnNo << ' ' << loopIdx << ' ' << loopRounds << ' '
-           << sd << ' ' << sp << ' ' << cl << ' ' << tm << ' '
-           << wm << ' ' << fa << ' ' << mp << ' '
-           << forcedPickIdx << ' ' << nextCardUid << ' ' << modeIdx << ' ' << hd << ' '
-           << turnSeat << ' ' << damageSeat << ' ' << lordSeat << ' ' << omni;
-        lines[i] = os.str();
-        break;
-    }
-    std::string out;
-    for (size_t i = 0; i < lines.size(); ++i) { out += lines[i]; out += '\n'; }
-    return out;
+    return snapshotReplaceField(snap, "g", "deckWithMounts", withMounts ? "1" : "0");
 }
 
 template <typename Pred>
