@@ -1,6 +1,6 @@
 # 三国杀 · 极简版 —— AI 交接文档
 
-> **交接基线**：2026-12-19 · 版本 `v1.2.10`（以根目录 `VERSION` 为准）
+> **交接基线**：2026-12-19 · 版本 `v1.2.11`（以根目录 `VERSION` 为准）
 > **仓库**：https://github.com/canfengplaeir/sanguosha-mini （public，默认分支 `main`）
 > **面向读者**：接手本项目的 AI / 开发者。请先完整阅读本文，再读 `CONTRIBUTING.md` 与 `README.md` 的「更新日志」「工程约定」「官方规则核对记录」。
 > **文档状态**：本交接文档自包含（工作区 `.workbuddy/memory/` 不随 git 分发，仅作本机辅助记忆）。
@@ -11,7 +11,7 @@
 
 这是一个 **C++17 控制台版《三国杀》极简实现**：已完成官方标准版 25 将 + 袁术 + 五虎补齐（共 28 名注册武将，27 名具名武将进入标将池）、5 种模式（1v1 / 无限火力 / 2v2 / 5 人、8 人身份局）、官方规则 FAQ 口径修正、确定性 RNG、可执行状态不变量、完整状态快照/恢复、以及自带 fuzz / 回放 / 自动缩小的自检程序 `sgs_selftest`。
 
-**当前不做**：联机 / Web 前端 / 新扩展包武将（这是用户明确的边界：先把单机逻辑和地基做扎实；未来若做联机倾向 Web，但当前不涉及）。**下一优先级**：P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）、P2-7 官方 FAQ 规则边界矩阵（`v1.2.9`）与 Windows MinGW 静态链接热修（`v1.2.10`）均已完成；接下来按需推进 P2-6/P2-5 架构重构（统一技能伤害入口 `dealSkillDamage`、大文件渐进拆分与快照可维护性优化）与 P1-4（README 清理与版本门禁）。
+**当前不做**：联机 / Web 前端 / 新扩展包武将（这是用户明确的边界：先把单机逻辑和地基做扎实；未来若做联机倾向 Web，但当前不涉及）。**下一优先级**：P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）、P2-7 官方 FAQ 规则边界矩阵（`v1.2.9`）、Windows MinGW 静态链接热修（`v1.2.10`）与架构第一弹（`v1.2.11`：统一伤害上下文 `DamageContextGuard`/`dealSkillDamage`、`game_sha.cpp` 与自检模块拆分、`check_version.py` CI 门禁）均已完成；接下来按计划推进 `v1.2.12`（快照结构化 `SGS_SNAPSHOT 4` + 零浪费构造 + 武将模块按势力拆分）与 P1-4（README 历史章节清理）。
 
 ---
 
@@ -19,13 +19,13 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 版本 | `VERSION` = `1.2.10`（Windows MinGW 热修：CMake `SGS_MINGW_STATIC=ON` 与 Makefile `SGS_STATIC ?= 1` 默认 `-static` 静态链接运行时库，产出零 MinGW DLL 依赖的独立单文件 exe，CI `windows-mingw` 新增 `objdump -p` 依赖防回归门禁；`v1.2.9` 为官方 FAQ 规则边界修复与回归矩阵；`v1.2.8` 为 AI 公开信息视角；`v1.2.7` 为 P0-1/P0-2 修复） |
-| 最近 Release | https://github.com/canfengplaeir/sanguosha-mini/releases/tag/v1.2.9 （`v1.2.9` CI 全部 job 已绿并自动发布；`v1.2.10` 由本次推送触发 CI 自动发布） |
+| 版本 | `VERSION` = `1.2.11`（项目架构第一弹：新增 `DamageContextGuard`/`Game::dealSkillDamage` 收口全部伤害上下文；拆分 `src/game_sha.cpp` 与 `tests/selftest_common.h`+`selftest_rules*.cpp`/`selftest_identity.cpp`（行为零变化，5 模式固定种子输出逐字节一致）；新增 `scripts/check_version.py` 并接入 CI `version_check` 门禁；`v1.2.10` 为 Windows MinGW 静态链接热修；`v1.2.9` 为官方 FAQ 规则边界修复与回归矩阵；`v1.2.8` 为 AI 公开信息视角；`v1.2.7` 为 P0-1/P0-2 修复） |
+| 最近 Release | https://github.com/canfengplaeir/sanguosha-mini/releases/tag/v1.2.10 （`v1.2.10` CI 已绿并发布；`v1.2.11` 由本次推送触发 CI 自动发布） |
 | 分支 | `main`（已推送，工作区干净） |
-| 最近已知 CI | `v1.2.9` 发布 run `50303119473` 成功；`v1.2.10` 推送后由 CI 重新验证 Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW（含 DLL 依赖门禁）并发布 Release |
-| 自动化测试 | `smoke_test`：**212 项检查**；`sgs_selftest --verify`：**863 项检查**；fuzz 全模式 `ai`/`script` 各 1250 局全过 |
+| 最近已知 CI | `v1.2.10` 推送后全部 job 绿并发布；`v1.2.11` 推送后由 CI 重新验证版本门禁、Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW（含 DLL 依赖门禁）并发布 Release |
+| 自动化测试 | `smoke_test`：**212 项检查**；`sgs_selftest --verify`：**895 项检查**；fuzz 全模式 `ai`/`script` 各 1250 局全过 |
 | 本地工具链 | Windows + MSYS2 MinGW-w64 `g++ 16.2.0`、`mingw32-make`、CMake 4.4.4、Ninja 1.13.2、Git 2.55、GitHub CLI 2.106（`gh auth` 已登录 `canfengplaeir`） |
-| 源码规模 | `src/` 23 个文件、`tests/` 2 个文件，合计约 1.3 万行（见第 4 节） |
+| 源码规模 | `src/` 24 个文件、`tests/` 6 个文件，合计约 1.57 万行（见第 4 节；单文件均 < 1500 行，`game_skills.cpp` 1185 / `general.cpp` 878 / `game_cards.cpp` 857 / `game_sha.cpp` 789） |
 | 编码 | 全部源码/文档 **UTF-8（无 BOM）、LF**；Windows 运行时控制台切代码页 65001 |
 
 ---
@@ -77,7 +77,7 @@ ctest --test-dir build-cmake --output-on-failure     # 4 个测试：smoke_test 
 
 ```bash
 ./sgs_selftest.exe --verify
-# 863 项检查：RNG 确定性、故障注入（确认不变量必报错）、同种子重放逐字节一致、
+# 895 项检查：RNG 确定性、故障注入（确认不变量必报错）、同种子重放逐字节一致、
 # 快照→恢复→续跑逐字节等价（覆盖全部 5 模式）、各模式规则/武将场景、输入录制回放与 ddmin 缩小
 
 ./sgs_selftest.exe --fuzz --games 250 --mode all --policy ai     --seed 20261225 --out failures
@@ -124,19 +124,24 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 | `src/player.h/.cpp` | `Player` 状态与行为：手牌/判定区/四装备槽（`std::optional<Card>`）；`gainCard`（唯一入牌口）；`takeHandCardAt(idx, consumed)`（唯一移除手牌口，越界报错拒绝）；账本 `totalDrawn/totalUsed/gainedCount/leftByType/consumedByType`；`takeDamage/heal/respondOnce/respondWithCard`；`fanjianUsed` 等标记；`knownOppHand/knownOppOwner` 明牌记忆；手牌展示顺序 `handDisplayOrder` |
 | `src/general.h/.cpp` | `General` 虚接口（技能标识布尔 `isX/hasX/canActAsSha/canConvertFromEquip`、钩子 `onTurnStart/onDrawPhase/onPlayPhase/onDiscardPhase/onDamaged/onLoseLastHandCard/onCardUsed/onEndPhase/onShaTargeted`、`activeSkillKey/activeSkillName/useActiveSkill`）；28 个武将类（0=无名占位 + 27 具名）；`GeneralRegistry`（单例持有）；`GeneralPoolRegistry`（标将池，`drawFromPool(rng, pool, k)` 无重复随机抽样，自动纳入所有 `inStandardPool()` 的具名武将） |
 | `src/mode.h/.cpp` | `GameMode` 接口（`initialHandForSeat/drawCount/handLimitBonus/shaLimit/playerCount/teamMode/identityMode/withMounts`、`isGameOver/pickWinner`）；`ModeRegistry` 注册 5 个模式（下标 0~4）；`ModeIdentity(5/8)` 胜负逻辑 |
-| `src/game.h` + `src/game_core.cpp` | `Game` 规则内核主接口与核心：`Game()/Game(seed)`、`run()/runLoop()`、`initDeck`（仅更新本实例 `cardNum[CARD_TYPE_COUNT]` / `cardNumTotal` / `deckWithMounts`）、`shuffleCards`、`chooseMode/chooseGenerals`、`dealInitial`、`startTurn`、`distance/attackRange`、`addSeat/seatAt/seatOrder`、`validateInvariants`、`DamageSourceGuard`、`InvariantViolation`、`seatMapText`、`identityWinner/setLord/assignIdentities` 等；`runLoop` 含 `turnBoundaryHook` 供快照变形测试中断 |
+| `src/game.h` + `src/game_core.cpp` | `Game` 规则内核主接口与核心：`Game()/Game(seed)`、`run()/runLoop()`、`initDeck`（仅更新本实例 `cardNum[CARD_TYPE_COUNT]` / `cardNumTotal` / `deckWithMounts`）、`shuffleCards`、`chooseMode/chooseGenerals`、`dealInitial`、`startTurn`、`distance/attackRange`、`addSeat/seatAt/seatOrder`、`validateInvariants`、`DamageSourceGuard` / `DamageContextGuard`（伤害来源 + 伤害牌 RAII 上下文，两重载）、`dealSkillDamage`（统一技能/环境伤害入口）、`InvariantViolation`、`seatMapText`、`identityWinner/setLord/assignIdentities` 等；`runLoop` 含 `turnBoundaryHook` 供快照变形测试中断 |
 | `src/game_target.cpp` | `resolveWuxie`、`legalTargets`、玩家/AI 选目标、`aiPickTarget/aiPickPrimaryEnemy/aiPickDisruptTarget`、`teamAoeValue`、`aiKeepValue`、`enemyHasSkillFlag`、`kongchengBlocks/qianxunBlocks` 等 |
-| `src/game_turn.cpp` | `startTurn`（含每回合状态重置）、`resolveDyingState` 濒死求桃/救援、`askForHelp`、`judgePhase`（延时判定、闪电传递）、`handleDeath` 在 `game_core.cpp`；回合结束清理 |
+| `src/game_turn.cpp` | `startTurn`（含每回合状态重置）、`resolveDyingState` 濒死求桃/救援、`askForHelp`、`judgePhase`（延时判定、闪电传递与无来源雷伤 `dealSkillDamage(NULL, ...)`）；`handleDeath` 在 `game_core.cpp`；回合结束清理 |
 | `src/game_play.cpp` | 状态面板 `showBothStatus`、规则速查 `showRuleHelp`、`playPhase`（手牌编号直选 + 快捷键）、`tryPlayHandCard`、`playerPickHandCard`/`playerPickTypeCard`/`playerPickOwnCard`/`playerPickTwoHandCards`/`playerPickTargetZone`、`discardPhase`、装备/弃牌/取牌：`equipCard/discardOwnCardAt/takeOwnCardAt/ownCardCount/ownCardAt/attackRangeIfUseOwnCard/takeCardByIndex`、`pickOwnCardMenu` 等 |
-| `src/game_cards.cpp` | 牌结算：`shaStrike`（武器/防具/流离/无双/铁索/寒冰剑/麒麟弓/古锭刀等）、`useSha/useShaWithCard/useConvertSha/collectConvertSha/pickExtraShaTargets`（方天画戟）、`consumeHandCard`（出牌统一入口）、`useTao/useJiu/useDuel/duelLoop/useGuohe/useShunshou/useWuzhongshengyou/useNanman/useWanjian/useTaoyuan/useWugu/useJiedao/useHuogong/useDelayJudge/useTiesuo/...` |
+| `src/game_sha.cpp` | 【杀】结算链路（v1.2.11 从 `game_cards.cpp` 拆出）：`shaStrike`（流离/雌雄双股剑/贯石斧/青龙偃月刀/古锭刀/寒冰剑/麒麟弓/仁王盾/藤甲等）、`useZhangba`、`collectConvertSha/useShaWithCard/useConvertSha`、`pickExtraShaTargets`（方天画戟多目标）、`useSha` |
+| `src/game_cards.cpp` | 基础牌/锦囊牌结算：`consumeHandCard`（出牌统一入口）、`useTao/useJiu/useDuel/duelLoop/useGuohe/useShunshou/useWuzhongshengyou/useNanman/useWanjian/useTaoyuan/useWugu/useJiedao/useHuogong/useDelayJudge/useTiesuo/...`；`duelLoop(src, dst, dmgCard=NULL)` 以 `DamageContextGuard` 统一每次伤害的上下文 |
 | `src/game_skills.cpp` | 武将主动技能：`useZhihengSkill/useKurouSkill/useQixiSkill/useQixiAsGuohe/useGuoseSkill/useGuoseAsLebu/useRendeSkill/useJieyinSkill/useQingnangSkill/useLijianSkill/useFanjianSkill`；主公技 `askJijiang/useJijiang/askHujia/askFactionCard`；拼点 `pindian`；身份 `assignIdentities/setLord/identityWinner`；`notifyLoseEquipment`；`aiPickGuoseCard`；剧毒/判定相关 `flipJudgeCardFor` 在 `game_core.cpp` |
 | `src/ai.h/.cpp` | AI 记牌器（`buildUnknownPoolAll(..., const int cardNum[], ...)` / `buildUnknownPoolBySuitAll(..., bool withMounts, ...)`、`knownOppCount`、超几何概率 `estimateResponse/estimateResponseAtLeast/prepareEstimatePool`）、装备/目标/威胁/期望评分、各武将 AI、`aiPlayPhase` 主循环（`aiTriedMask` 位掩码 1仁德 2结姻 4青囊 8离间 16反间）、`aiPickRevealIndex/aiPickZhihengCards/aiPickQixiCard/aiPickFanjianSuit`（注意：`aiPickFanjianSuit` 见第 8 节隐藏信息问题） |
 | `src/snapshot.cpp` | `Game::saveSnapshot()` / `loadSnapshot(text, &error)`：文本格式 `SGS_SNAPSHOT 3`；加载在临时 `Game` 中构建完整状态并校验，成功才整体提交（失败时原对象逐字节与 `turnBoundaryHook` 不变，成功清理旧钩子）（详见第 5.4 节） |
 | `src/main.cpp` | 主菜单循环、Windows UTF-8 代码页设置、`runAiSelfPlaySimulation` 调用 |
 | `src/simulation.h/.cpp` | AI vs AI 静默模拟，按局派生种子；支持身份局按阵营统计胜场 |
 | `tests/smoke_test.cpp` | 轻量冒烟回归（212 checks）：牌堆 153/160、同归于尽平局、实体牌 uid、明牌记忆、边界防护、不变量自检、反馈白银狮子等；纯 ASCII/UTF-8 单文件 |
-| `tests/selftest.cpp` | `sgs_selftest` 全部实现（约 3750 行）：`ConsoleInput` 伪类 `ScriptedInput/ReplayInput`、`runGameWithInput`、`shrinkActions`（ddmin）、`runVerify()` 863 项检查、`runFuzz()`、失败制品写入、CLI 解析 |
-| `scripts/release_notes.py` | 从 README 更新日志提取 `### v<version>` 章节作为 Release notes；用法 `python3 scripts/release_notes.py 1.2.10` |
+| `tests/selftest_common.h` | `sgs_selftest` 公共夹具头（v1.2.11 拆出，约 630 行）：`InputAction`、`ScriptedInput/ReplayInput/ScopedConsoleInput`、`VerifyResult`、`runGameWithInput/runGameCaptured`、快照探针 `runAndSnapshotAtTurn/resumeFromSnapshot` 与损坏快照构造、`takeCardMatching/findGeneral/predXxx/containsPlayer/discardHas/setupIdentity5/8`、`shrinkActions` 等（自由函数全部 `inline`）；声明 `runVerifyRules/runVerifyFaqRules/runVerifyIdentity` |
+| `tests/selftest.cpp` | `sgs_selftest` 主入口（约 417 行）：CLI、RNG、不变量故障注入、快照变形与 P0 事务回归、输入录制回放与 ddmin、`runFuzz()`、失败制品写入，并调用三个规则子套件 |
+| `tests/selftest_rules.cpp` | 规则子套件（一，约 1196 行）：基础规则/武将/方天画戟/周瑜/v1.2.8 公开信息视角/v1.2.11 `DamageContextGuard` 与 `dealSkillDamage` 回归（`runVerifyRules`） |
+| `tests/selftest_rules_faq.cpp` | 规则子套件（二，约 1319 行）：v1.2.9 官方 FAQ 扩展（杀链路、武器/防具/技能矩阵、周瑜全边界与拼点，`runVerifyFaqRules`） |
+| `tests/selftest_identity.cpp` | 身份局子套件（约 420 行）：5/8 人身份/胜负/群体锦囊/主公技/终局口径（`runVerifyIdentity`） |
+| `scripts/release_notes.py` / `scripts/check_version.py` | 发布说明提取（`python3 scripts/release_notes.py 1.2.11`）与版本门禁（校验 `VERSION` 单行语义化版本、README「更新日志」顶部 `### v<version>` 与 `VERSION` 一致、`extract_notes` 正文非空；支持 `--check-self` 13 例自测与路径参数；CI `version_check` job 运行） |
 | `VERSION` / `README.md` / `CONTRIBUTING.md` / `build-guide.txt` | 版本号、主文档与更新日志、贡献/提交/版本/PR 规范、构建说明 |
 | `.github/workflows/ci.yml` | CI + 自动 Release（第 7 节） |
 | `CMakeLists.txt` / `Makefile` | CMake：`sgs_core` 静态库 + `sgs`/`smoke_test`/`sgs_selftest`；Makefile 等价无 CMake 构建（Windows 用 `mingw32-make`） |
@@ -161,7 +166,7 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 | 装备/弃牌/取牌 | `Game::equipCard` / `discardOwnCardAt` / `takeCardByIndex`（先校验空指针和编号；`discardOwnCardAt` 越界报错拒绝） |
 | 出牌统一入口 | `consumeHandCard(user, type, target, outCard, announceTarget)`（先移手牌再 `noteCardUsed`，避免黄月英集智摸牌打乱下标）；`noteCardUsed` 触发【集智】 |
 | 实体牌身份 | `samePhysicalCard(a, b)` 优先按 `uid`（牌堆有同名同花色两张【杀】）；`physicalTypeOf(c)`；虚拟牌（如【国色】）设置 `physType` 并在离场用 `physicalCard(c)` 还原（同步 `name`） |
-| 伤害来源 | `DamageSourceGuard dsg(this, source)` 维护 `currentDamageSource`；伤害牌用 `hasDamageCard=true; currentDamageCard=card;` 并在结算后置回 `false`；技能伤害（无牌）必须清空 `hasDamageCard` 后再 `takeDamage`（见刚烈/反间）；若来源为自身，刚烈/反馈自行 return 防递归 |
+| 伤害上下文 | 统一使用 `DamageContextGuard`（`game.h/game_core.cpp`，两重载：`(Game*, Player* src)` 无伤害牌 / `(Game*, Player*, const Card&)` 带实体伤害牌；构造保存旧 `currentDamageSource/hasDamageCard/currentDamageCard` 并设置，析构原样恢复）；技能/环境伤害走 `Game::dealSkillDamage(source, target, dmg, elem=ELEM_NONE)`（`source` 可为 NULL，内部无牌上下文守卫，不触发【奸雄】）。**不要再手工改写 `hasDamageCard/currentDamageCard`**；若来源为自身，刚烈/反馈自行 return 防递归。旧 `DamageSourceGuard` 仍保留仅维护来源 |
 | 明牌记忆 | `noteKnownCard(observer, owner, c)`（同牌去重）；牌离开手牌时 `pruneKnownAfterLeave` 自动清理；`knownOppHand/knownOppOwner` 长度必须一致 |
 | 判定 | `flipJudgeCardFor(who, judgeKind)`（支持司马懿鬼才改判、郭嘉天妒获得）；判定类型常量见 `game.h` `JUDGE_*`；`JudgeKind` 可扩展 |
 
@@ -208,7 +213,7 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 
 ---
 
-## 6. 规则与内容现状（v1.2.10）
+## 6. 规则与内容现状（v1.2.11）
 
 ### 6.1 模式（5 个）
 
@@ -248,7 +253,7 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 - 153 张基础（`DECK`）+7 张官方坐骑（`MOUNT_DECK`：赤兔/大宛/紫骍（-1 距离，分别红桃5/黑桃K/方块K）；绝影/的卢/爪黄飞电/骅骝（+1 距离，黑桃5/梅花5/红桃K/方块K））。`initDeck(withMounts)` 分配 `uid` 并（有坐骑时）洗牌；`drawOneCard` 牌堆空时用弃牌堆洗回；`discardPile` 循环。
 - 武器/防具效果已实现：诸葛连弩、雌雄双股剑、青釭剑（`ignoreArmorNow`）、青龙偃月刀、丈八蛇矛、贯石斧（`totalDiscardable` 排除贯石斧自身，符合 FAQ；弃 2 牌强制命中）、方天画戟（最后一张手牌【杀】额外至多 2 目标，含武圣/龙胆手牌转化；不含丈八/装备区武器本身转化）、麒麟弓、寒冰剑（防止伤害弃目标两张牌）、古锭刀（目标空手 +1）、朱雀羽扇（普通杀转火杀）、八卦阵（判定红生效）、仁王盾（黑杀无效）、藤甲（普通杀/南蛮/万箭无效，火伤+1）、白银狮子（伤害上限 1、失去装备区回 1 血）。
 - 规则 FAQ 修正（历史累计）：1v1 同归于尽平局；【国色】等虚拟牌离场还原实体牌型/牌名；【白银狮子】反馈/制衡/替换/弃置等离场回血；【离间】AI 过滤空城、目标空城不可决斗；【刚烈】伤害清空伤害牌避免奸雄误拿；【火攻】可自攻（非最后手牌；无手牌失效）；【集智】含【无懈可击】；【洛神】真正判定、鬼才可改判；【制衡/急救/奇袭/国色】可用装备区对应牌；【武圣】装备区红牌当杀（主动/响应/借刀；用掉武器本身不计其范围效果）；【流离】弃武器按弃置后攻击范围；【方天画戟】多目标；周瑜【反间】无伤害牌不触发奸雄；刚烈/反馈来源自身守卫。
-- 已记录的官方口径/边缘均已在 `v1.2.8`（反间非透视 + 身份局公开信息信念）与 `v1.2.9`（方天+流离防重复与弃马范围、青龙转化追击、寒冰剑不含判定区、贯石斧枭姬下标、反间玩家目标菜单、身份局主公阵亡立即终止与全员平局 `isGameOver`）完成修复并覆盖回归测试；详见 README「官方规则核对记录」。
+- 已记录的官方口径/边缘均已在 `v1.2.8`（反间非透视 + 身份局公开信息信念）、`v1.2.9`（方天+流离防重复与弃马范围、青龙转化追击、寒冰剑不含判定区、贯石斧枭姬下标、反间玩家目标菜单、身份局主公阵亡立即终止与全员平局 `isGameOver`）完成修复并覆盖回归测试；`v1.2.11` 为纯架构重构（伤害上下文收口 + 模块拆分 + 版本门禁），**规则行为零变化**（5 模式固定种子输出逐字节一致）；详见 README「官方规则核对记录」。
 
 ---
 
@@ -257,15 +262,15 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 ### 7.1 测试层次
 
 1. `tests/smoke_test.cpp`：212 checks，覆盖牌堆 153/160、同归于尽平局、实体牌 uid/同牌面精确匹配、明牌记忆去重/清理、边界防护（越界选牌/装备/弃牌/取牌）、不变量注入自检、反馈白银狮子回血、国色虚拟牌还原等；专注核心不变量与回归，不依赖外部输入。
-2. `tests/selftest.cpp` `--verify`：863 checks：
+2. `tests/selftest*.cpp`（`selftest.cpp` + `selftest_rules.cpp` + `selftest_rules_faq.cpp` + `selftest_identity.cpp`，公共夹具 `selftest_common.h`）`--verify`：895 checks：
    - RNG 同种子/不同种子/range；`deriveSeed` 独立；
    - 对 `validateInvariants` 故障注入（缺牌、重复 uid、账本漂移、体力越界、幽灵/重复明牌记忆）确认必报；
    - 三/五模式同种子重放逐字节一致；`script` 录制→`ReplayInput` 回放逐字节一致；
-   - 快照变形测试：在全部 5 模式第 1/2/3 回合边界通过 `turnBoundaryHook` 抛 `StopRun` 取快照，恢复到全新 `Game(0)` 后 `runLoop()` 续跑，断言「中断前缀 + 续跑输出 == 不中断整局输出（逐字节）」、快照 round-trip、恢复后不变量；复杂状态快照（虚拟乐不思蜀/明牌 memory/横置/装备）；损坏快照拒绝（garbage/未来版本/截断/重复 uid）；P0-1 并存 153/160 牌堆实例隔离、P0-2 损坏快照拒绝后原对象逐字节不变与 `turnBoundaryHook` 不变回归（新增 40 项）；
-   - 官方规则场景矩阵：火攻自攻、集智无懈、洛神+鬼才、制衡白银狮子、急救红装备、奇袭/国色装备、武圣装备红牌（主动/响应/借刀/朱雀）、流离武器范围、铁索+藤甲传导、刚烈/反馈自伤守卫、AI 装备评估、方天画戟多目标/非最后手牌、身份局 5/8 人（座位/主公+1/分布/同阵营/胜负四口径/南蛮/桃园/多种子完整结算）、周瑜（注册与标池/英姿摸 3/反间非透视 AI 伤害+明牌记忆+快照+每回合限一次/玩家驱动花色吻合与不吻合/无手牌）、v1.2.8 公开信息视角（反间非透视/身份局 `lordStance`/日志脱敏/快照 v3）、**v1.2.9 官方 FAQ 回归矩阵（+331 项：方天+流离防重复与弃武器/进攻马范围、方天+酒/火杀传导/装备转化边界、青龙偃月刀转化追击与仁王盾/藤甲/龙胆、贯石斧排除自身与孙尚香枭姬双装备、寒冰剑防伤不触发受伤技能且不弃判定区、古锭刀+白银狮子、朱雀+藤甲+铁索、麒麟弓+枭姬、仁王盾黑杀/黑雷杀/红杀/青釭矩阵、周瑜无限火力英姿摸 4/反间全边界与玩家目标花色菜单、拼点 `Game::pindian`+连营、5/8 人身份局五谷/桃园/铁索/无懈链、激将/护驾/救援/伪帝、主公阵亡立即中止与内奸单挑胜/全员平局/闪电传导终止回合）**、`shrinkActions` 合成 ddmin 单测。
+   - 快照变形测试：在全部 5 模式第 1/2/3 回合边界通过 `turnBoundaryHook` 抛 `StopRun` 取快照，恢复到全新 `Game(0)` 后 `runLoop()` 续跑，断言「中断前缀 + 续跑输出 == 不中断整局输出（逐字节）」、快照 round-trip、恢复后不变量；复杂状态快照（虚拟乐不思蜀/明牌 memory/横置/装备）；损坏快照拒绝（garbage/未来版本/截断/重复 uid）；P0-1 并存 153/160 牌堆实例隔离、P0-2 损坏快照拒绝后原对象逐字节不变与 `turnBoundaryHook` 不变回归；
+   - 官方规则场景矩阵（`selftest_rules.cpp` / `selftest_rules_faq.cpp` / `selftest_identity.cpp`）：火攻自攻、集智无懈、洛神+鬼才、制衡白银狮子、急救红装备、奇袭/国色装备、武圣装备红牌（主动/响应/借刀/朱雀）、流离武器范围、铁索+藤甲传导、刚烈/反馈自伤守卫、AI 装备评估、方天画戟多目标/非最后手牌、身份局 5/8 人（座位/主公+1/分布/同阵营/胜负四口径/南蛮/桃园/多种子完整结算）、周瑜（注册与标池/英姿摸 3/反间非透视 AI 伤害+明牌记忆+快照+每回合限一次/玩家驱动花色吻合与不吻合/无手牌）、v1.2.8 公开信息视角（反间非透视/身份局 `lordStance`/日志脱敏/快照 v3）、v1.2.9 官方 FAQ 回归矩阵（+331 项）、**v1.2.11 伤害上下文回归（+32 项：`DamageContextGuard` 三层嵌套逐层恢复；`dealSkillDamage` 含 `source=NULL` 与空目标/非正伤害边界对曹操不触发【奸雄】且外层 `currentDamageCard/currentDamageSource` 不被破坏；【反间】对曹操不触发奸雄且外层上下文原样恢复；【反间】→【刚烈】技能伤害嵌套后上下文干净）**、`shrinkActions` 合成 ddmin 单测。
 3. `--fuzz`：`ai` 全 AI 与 `script` 随机玩家输入；覆盖全部 5 模式；失败制品见第 3.2 节。
 4. `--replay <gameSeed>`：单局复现（可 `--policy script` 同时触发失败缩小）。
-5. `--verify` 的检查计数在 README 中随修改更新（当前 863；新增测试请同步 README 数字）。
+5. `--verify` 的检查计数在 README 中随修改更新（当前 895；新增测试请同步 README 数字）。
 
 ### 7.2 GitHub Actions（`.github/workflows/ci.yml`）
 
@@ -273,22 +278,23 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 
 | Job | 内容 |
 | --- | --- |
+| `version_check` | 轻量版本门禁（ubuntu-latest）：`python3 scripts/check_version.py --check-self`（13 例正反自测）与 `python3 scripts/check_version.py`（`VERSION` 语义化格式 + README 更新日志顶部版本一致 + 对应正文非空） |
 | `linux` | matrix `[gcc, clang]`，Ubuntu：CMake `build` + `-DSGS_SANITIZE=ON`（ASan+UBSan）+ ctest；gcc 额外用 `build-release`（无 sanitizer）Release 构建+ctest，并把 `sgs/sgs_selftest/smoke_test` 与 README/build-guide/CONTRIBUTING 复制到 `dist/stage` 打包 `sanguosha-mini-linux-x86_64.tar.gz` 上传 artifact |
 | `macos` | `macos-latest`：CMake Release 构建+ctest，按 `uname -m` 打包 `sanguosha-mini-macos-${ARCH}.tar.gz` 上传 artifact（**runner 可能排队 15 分钟被取消**） |
 | `windows-mingw` | `windows-latest` + msys2 UCRT64（安装 gcc/cmake/ninja/zip）：CMake Ninja Release（默认 `-DSGS_MINGW_STATIC=ON` 静态链接运行时）+ ctest + `objdump -p` 依赖防回归门禁（断言零 `libgcc`/`libstdc++`/`libwinpthread` 依赖），打包 `sanguosha-mini-windows-x64.zip`（exe+文档到归档根）上传 artifact |
-| `release` | **needs `[linux, windows-mingw]`**（不等待 macOS）；条件 `always() && event != pull_request && (ref==main || ref refs/tags/v*) && needs.linux.result==success && needs.windows-mingw.result==success`；`contents: write`；下载全部 artifact；tag 生成规则：tag push 用 `GITHUB_REF_NAME`，否则 `v$(cat VERSION)`；`python3 scripts/release_notes.py <version> README.md` 生成 notes；`gh release create "$TAG" dist/sanguosha-mini-* --title "三国杀·极简版 $TAG" --notes-file`，若 release 已存在则 `gh release upload --clobber` + `gh release edit` 更新标题/notes |
+| `release` | **needs `[linux, windows-mingw, version_check]`**（不等待 macOS）；条件 `always() && event != pull_request && (ref==main || ref refs/tags/v*) && needs.linux.result==success && needs.windows-mingw.result==success && needs.version_check.result==success`；`contents: write`；下载全部 artifact；tag 生成规则：tag push 用 `GITHUB_REF_NAME`，否则 `v$(cat VERSION)`；`python3 scripts/release_notes.py <version> README.md` 生成 notes；`gh release create "$TAG" dist/sanguosha-mini-* --title "三国杀·极简版 $TAG" --notes-file`，若 release 已存在则 `gh release upload --clobber` + `gh release edit` 更新标题/notes |
 | `attach-macos` | needs `[macos, release]`；仅当 macos 成功且 release 成功时，下载 `sanguosha-mini-macos` artifact 并 `gh release upload "$TAG" ... --clobber` 补传 macOS 产物（即使 release 先发布，macos 后成功也会补传） |
 
 **重要约定**：
 - 每次功能/修复/文档实质更新都必须按第 11 节版本流程 bump `VERSION` 并在 README 更新日志顶部写对应 `### vX.Y.Z（日期）`；推送 main 后 CI 自动以 `vVERSION` 发布/更新 Release。**不要手动改已发布 tag 或删除 release**（除非明确回滚流程）。
 - **已知 CI 现象**：Actions 有 Node 20 deprecation 警告（`actions/checkout@v4`、`upload-artifact@v4`、`download-artifact@v4`）；后续可升级 action 版本。`macos-latest` 曾多次排队 15 分钟被取消，所以 release 不依赖它（Windows/Linux 产物仍会发布）。
-- CI 目前**没有**校验 `VERSION` 与 README 更新日志是否匹配（见 P2 建议）。
+- 版本一致性由 `version_check` job 门禁（`scripts/check_version.py`，v1.2.11 起）；`release` 依赖它，版本或更新日志错配将阻断发布。
 
 ---
 
-## 8. 已知问题与待办（v1.2.10 更新）
+## 8. 已知问题与待办（v1.2.11 更新）
 
-> P0-1 / P0-2 已在 `v1.2.7` 修复，P1-3（AI 隐藏信息与日志脱敏）已在 `v1.2.8` 修复，P2-7（官方 FAQ 规则边界修复与回归矩阵）已在 `v1.2.9` 完成，Windows MinGW 独立分发静态链接与 CI 依赖门禁已在 `v1.2.10` 完成；接下来按需推进 P2-6/P2-5（统一技能伤害入口 `dealSkillDamage`、大文件渐进拆分与快照可维护性优化）与 P1-4（README 清理与版本门禁）。
+> P0-1 / P0-2 已在 `v1.2.7` 修复，P1-3（AI 隐藏信息与日志脱敏）已在 `v1.2.8` 修复，P2-7（官方 FAQ 规则边界修复与回归矩阵）已在 `v1.2.9` 完成，Windows MinGW 独立分发静态链接与 CI 依赖门禁已在 `v1.2.10` 完成；**`v1.2.11` 已完成伤害上下文统一收口（`DamageContextGuard`/`dealSkillDamage`）、`game_sha.cpp` 与自检模块拆分、`scripts/check_version.py` 与 CI `version_check` 门禁**。接下来按计划推进 `v1.2.12`（快照结构化 `SGS_SNAPSHOT 4` + 零浪费构造 + 武将模块按势力拆分）与 P1-4（README 历史章节清理）。
 
 ### P0-1 全局牌堆数量状态：多个 `Game` 实例互相污染（已于 v1.2.7 修复）
 
@@ -318,19 +324,20 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 - **原始问题（保留供回溯）**：`src/game_skills.cpp` 的 `aiPickFanjianSuit(const Player* source)` 直接统计 `source->handCards` 真实花色数量 —— 目标 AI 偷看了周瑜手牌；身份局 `sameTeam`/AI 使用**真实身份**决策且 AI 日志输出“队友/敌方”，人类玩家可从日志反推隐藏身份。
 - **原建议**：复用未知牌池概率估计最大概率花色；引入轻量 `PlayerView`/信念接口或 `omniscientAI` 开关；补测试：反间选花色不读取源真实手牌、身份局人类视角下 AI 日志不出现身份/队友/敌方字样。
 
-### P1-4 README 过期/历史内容
+### P1-4 README 过期/历史内容（部分完成：版本门禁已于 v1.2.11 落地）
 
-- README 同时保留多轮历史章节：旧测试文件名（`test_round26`、`test_round20~25`、`test_general19`、`test_ai18`、`test_fix17`、`test_extra14`、`test_2v2` 等已不存在，现行是 `tests/smoke_test.cpp` + `tests/selftest.cpp`）；某些段落仍写“没有势力/主公系统/伪帝仅标识”等与现已实现的 `hasWeidi` 冲突（本次交接已修正目录表 VERSION/CI 行与「许褚/大乔/袁术」段落的明显矛盾，但其余历史修复列表仍建议整理合并）。
-- 建议：在 README 中把“历史修复记录”压缩到更新日志或标注历史；规则说明与当前代码逐项核对；建立 `scripts/check_version.py` 检查 `VERSION` 语义化格式 + README 更新日志存在对应 `### v<version>` 标题（并让 CI 在发布前运行），防止后续更新漏写日志。
+- README 同时保留多轮历史章节：旧测试文件名（`test_round26`、`test_round20~25`、`test_general19`、`test_ai18`、`test_fix17`、`test_extra14`、`test_2v2` 等已不存在，现行是 `tests/smoke_test.cpp` + `tests/selftest*.cpp`）；某些段落仍写“没有势力/主公系统/伪帝仅标识”等与现已实现的 `hasWeidi` 冲突（本次交接已修正目录表 VERSION/CI 行与「许褚/大乔/袁术」段落的明显矛盾，但其余历史修复列表仍建议整理合并）。
+- 已完成：`scripts/check_version.py`（v1.2.11）校验 `VERSION` 语义化格式 + README 更新日志存在对应 `### v<version>` 且顶部第一条与 `VERSION` 一致 + `release_notes.extract_notes` 正文非空，已接入 CI `version_check` job 并由 `release` 依赖。
+- 待续：在 README 中把“历史修复记录”压缩到更新日志或标注历史；规则说明与当前代码逐项核对。
 
-### P2-5 快照格式与维护性
+### P2-5 快照格式与维护性（待 v1.2.12）
 
-- `pflags` 是位置参数序列（`int b[20]` 手工解包），新增 `Player` 字段要同步 4 处；`SGS_SNAPSHOT` 当前为 3，旧版本（v1/v2）直接拒绝（没有迁移）。建议改键值/字段表或逐字段辅助；确定旧版本拒绝或迁移策略；为每个持久化字段补 round-trip/边界测试。
+- `pflags` 是位置参数序列（`int b[20]` 手工解包），新增 `Player` 字段要同步 4 处；`SGS_SNAPSHOT` 当前为 3，旧版本（v1/v2）直接拒绝（没有迁移）。建议改键值/字段表（`SGS_SNAPSHOT 4`）或逐字段辅助；确定旧版本拒绝或迁移策略；为每个持久化字段补 round-trip/边界测试。
 
-### P2-6 代码规模与可扩展性
+### P2-6 代码规模与可扩展性（部分完成：v1.2.11）
 
-- 大文件：`game_cards.cpp` 1534、`ai.cpp` 1347、`game_skills.cpp` 1128、`game_play.cpp` 1009、`tests/selftest.cpp` 1880 行；`General` 接口累积大量 `isX/hasX()` 布尔，新增武将需改 `general.h/.cpp`、`ai.cpp`、`game_target.cpp`、`game_play.cpp`（帮助/快捷键）、README、测试多处。
-- 建议渐进拆分：`src/generals/`（一将一文件或分批文件）或至少按批次拆 `general_*.cpp`；`tests/selftest.cpp` 拆场景文件/登记表；新建统一 `dealSkillDamage`/RAII（刚烈与反间目前各自手工保存恢复 `hasDamageCard/currentDamageCard`，可抽 `Game::dealSkillDamage(source, target, amount)`）避免后续技能再犯奸雄误拿。
+- 已完成（v1.2.11，行为零变化）：新增 `DamageContextGuard`（两重载）与 `Game::dealSkillDamage`，收口 `shaStrike`/`duelLoop`/`useDuel`/`useNanman`/`useWanjian`/`useHuogong`/`useLijianSkill`/`useFanjianSkill`/`刚烈`/`闪电` 全部伤害上下文，`src/` 无守卫外手工改写；`game_cards.cpp` 拆出 `game_sha.cpp`（1640 → 857 行 + 789 行）；`tests/selftest.cpp` 拆为 `selftest_common.h` + `selftest.cpp`（417）+ `selftest_rules.cpp`（1196）+ `selftest_rules_faq.cpp`（1319）+ `selftest_identity.cpp`（420），单文件均 < 1500 行；5 模式固定种子（`seed=20261219`）重构前后输出逐字节一致。
+- 仍待处理：`src/general.h/.cpp`（28 名武将集中，878 行；`General` 接口累积大量 `isX/hasX()` 布尔，新增武将需改 `general.h/.cpp`、`ai.cpp`、`game_target.cpp`、`game_play.cpp`（帮助/快捷键）、README、测试多处）；`ai.cpp` 1381 行、`game_skills.cpp` 1185 行。建议按计划 `v1.2.12`：`src/generals/` 按势力拆分（魏/蜀/吴/群），`general.h` 保留接口与注册表；`ai.cpp` 按模块拆分（仅内部重构，不改行为）。
 
 ### P2-7 规则边界场景待补（已于 v1.2.9 完成）
 
@@ -341,10 +348,10 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
   - **周瑜全边界与拼点 `Game::pindian`**（已修+补测）：修复 AI 周瑜对玩家目标发动【反间】时绕过花色菜单的问题；验证无限火力【英姿】摸 4、【反间】对曹操/夏侯惇/空城诸葛亮/藤甲/濒死/回合重置/玩家目标花色菜单、以及 `Game::pindian` 返回值/连营/不变量；
   - **身份局 5/8 人多人结算、主公技与终局**（已修+补测）：补齐 5/8 人【五谷】【桃园】【铁索】【无懈】与【激将】【护驾】【救援】【伪帝】；修复南蛮/万箭/方天/铁索传导/判定闪电传导击杀主公后立即中止结算，以及全员阵亡平局 `ModeIdentity::isGameOver` 返回 `true`。
 
-### P2-8 CI / 工具链改进
+### P2-8 CI / 工具链改进（版本门禁已完成：v1.2.11）
 
 - Actions Node 20 deprecation 警告：升级 `actions/checkout`、`actions/upload-artifact`、`actions/download-artifact` 到支持 Node 24 的版本；
-- 增加 `scripts/check_version.py`（VERSION 与 README 日志一致性）到 CI；
+- 已完成（v1.2.11）：`scripts/check_version.py`（`--check-self` 13 例 + 仓库校验）接入 CI `version_check` job，`release` 依赖它；
 - macOS runner 排队问题已通过 release 解耦处理；可再加手动 `workflow_dispatch` 补传 macOS 的 job 或文档说明重跑方法；
 - 可考虑加 `LICENSE`（目前仓库没有 README 提到的 license 文件，公开仓库建议补）。
 
@@ -355,10 +362,12 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 | 阶段 | 内容 | 关键文件 | 验收 |
 | --- | --- | --- | --- |
 | Step 1（已完成，v1.2.7） | 修复 P0-1 全局牌堆计数 + P0-2 快照事务化；补回归测试；升版本并写更新日志 | `card.h`、`game_core.cpp`、`ai.h/ai.cpp`、`game_target.cpp`、`snapshot.cpp`、`tests/selftest.cpp`、`README.md`、`VERSION` | 两个不同牌堆 `Game` 并存通过不变量；损坏快照被拒后原对象 `saveSnapshot()` 逐字节不变；`make test` + `--verify`（新增检查）全绿；fuzz 全模式通过 |
-| Step 2 | README 文档清理 + `scripts/check_version.py` + CI 接入（VERSION/日志一致性） | `README.md`、`scripts/check_version.py`、`.github/workflows/ci.yml`、`CONTRIBUTING.md` | 旧测试名/旧规则描述清除；缺日志时 CI 失败；发布说明始终匹配 |
+| Step 2（部分完成，v1.2.11） | README 文档清理 + `scripts/check_version.py` + CI 接入（VERSION/日志一致性） | `README.md`、`scripts/check_version.py`、`.github/workflows/ci.yml`、`CONTRIBUTING.md` | `check_version.py` 正反自测 + CI `version_check` 门禁已在 v1.2.11 完成；README 历史章节清理待续 |
 | Step 3（已完成，v1.2.8） | AI 公开信息整改：反间目标用记牌+未知池花色概率；身份局 `lordStance` 公开信念 + `aiHostility/aiIsAlly/aiIsFoe` + `omniscientAI` 开关；日志脱敏；`SGS_SNAPSHOT 3` | `player.h/.cpp`、`game.h`、`game_core.cpp`、`game_skills.cpp`、`game_turn.cpp`、`game_cards.cpp`、`game_target.cpp`、`ai.cpp/ai.h`、`general.cpp`、`snapshot.cpp`、`tests/selftest.cpp`、`README.md`、`HANDOFF.md`、`VERSION` | 反间不再读真实手牌（同公开状态不同真实手牌结果相同）；身份局结算前日志零身份词；`--verify` 532 项 + fuzz 全模式通过；非身份局输出逐字节不变 |
 | Step 4（已完成，v1.2.9） | 官方 FAQ 规则边界修复与回归矩阵（第 8 节 P2-7 清单） | `game.h`、`game_cards.cpp`、`game_skills.cpp`、`game_turn.cpp`、`game_play.cpp`、`ai.cpp`、`player.cpp`、`mode.cpp`、`tests/selftest.cpp` | `--verify` 863 项（+331）、`smoke_test` 212 项、CTest 4/4、全模式 `ai`/`script` fuzz 各 1250 局全过 |
-| Step 5 | 渐进拆分（武将/技能伤害入口/测试拆分）与快照格式/CI action 升级 | `general.*`、`ai.cpp`、`game_cards.cpp`、`tests/selftest.cpp`、`snapshot.cpp` | 行为零变化（同种子模拟输出逐字节一致）；测试全绿 |
+| Step 5（已完成，v1.2.11） | 架构第一弹：`DamageContextGuard`/`dealSkillDamage` 伤害上下文收口；拆分 `src/game_sha.cpp` 与 `tests/selftest_common.h`+`selftest_rules*.cpp`/`selftest_identity.cpp`；`scripts/check_version.py` + CI `version_check` | `game.h`、`game_core.cpp`、`game_sha.cpp`、`game_cards.cpp`、`game_skills.cpp`、`game_turn.cpp`、`general.cpp`、`tests/*`、`scripts/check_version.py`、`.github/workflows/ci.yml`、`Makefile`、`CMakeLists.txt` | 5 模式固定种子（`seed=20261219`）重构前后输出逐字节一致；`--verify` 895 项（+32）、`smoke_test` 212、CTest 4/4、`check_version --check-self` 13 例、fuzz 各 1250 局全过 |
+| Step 6（下一步，v1.2.12） | 快照结构化 `SGS_SNAPSHOT 4` + 零浪费构造 + 武将模块按势力拆分（魏/蜀/吴/群） | `snapshot.cpp`、`general.h/.cpp`、`src/generals/*.cpp`、`Makefile`、`CMakeLists.txt`、`tests/*` | 行为零变化（5 模式固定种子逐字节一致）；旧快照拒绝或迁移策略明确；全部测试/门禁通过 |
+| Step 7 | 快照/CI action 升级、README 历史章节清理与其余 AI/规则打磨 | `snapshot.cpp`、`.github/workflows/ci.yml`、`README.md`、`ai.cpp` | 行为零变化；文档与代码逐项一致 |
 
 **每次完成一个阶段**：按第 11 节流程 `VERSION` 递增（语义化：功能新增升 MINOR，修复/重构/文档升 PATCH）→ README 更新日志顶部写 `### vX.Y.Z（YYYY-MM-DD）` → 中文 Conventional Commits 提交 → 推送 `main` → 等待 CI/Release 成功 → 在本机 `.workbuddy/memory/YYYY-MM-DD.md` 追加工作日志。
 
@@ -371,26 +380,26 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 1. `src/general.h`：新增 `class GeneralXxx : public StandardGeneral`（声明 `name/faction/maxHp/skillNames/desc/aiThreatMod/isFemale` 等；技能标识按需覆盖 `isX/hasX`；主动技能覆盖 `activeSkillKey/activeSkillName/useActiveSkill`；触发型覆盖 `onTurnStart/onDrawPhase/onPlayPhase/onDiscardPhase/onDamaged/onLoseLastHandCard/onCardUsed/onEndPhase/onShaTargeted` 等）。
 2. `general.h` 的 `GeneralRegistry::Holder()` 构造函数末尾追加 `list.push_back(unique_ptr<General>(new GeneralXxx()));`（**追加而不是插入中间**，保持既有下标稳定；`inStandardPool()` 自动进池）。
 3. 若主动技能需要新状态：`Player` 增加 `xxxUsed` 等字段（构造初始化顺序匹配声明顺序）→ `game_turn.cpp` 的 `startTurn` 重置 → `snapshot.cpp` 保存/恢复并提升 `SGS_SNAPSHOT` 版本。主动技能实现放 `src/game_skills.cpp`（声明放 `game.h`），参照 `useZhihengSkill/useFanjianSkill`；在 `game_play.cpp` 的 `playPhase` 提示/快捷键（自动读 `activeSkillKey`，但文本列表/帮助手写处要加）和 `showRuleHelp` 中补说明；AI 主动技能通常需要 `ai.cpp` 的 `aiTriedMask` 新位（当前已用 1/2/4/8/16）与肢体判断、`aiThreatMod/对手 AI 应对`。
-4. 规则实现优先复用 `takeHandCardAt/takeOwnCardAt/gainCard/consumeHandCard/noteCardUsed/noteKnownCard`；新技能伤害走统一 `DamageSourceGuard` + 清 `hasDamageCard`；不要按牌面字段手工比较身份，用 `samePhysicalCard`。
-5. 测试：`tests/selftest.cpp` 的 `runVerify()` 找一个 `predXxx` + 场景（注册/标池/元数据、技能正例/反例/边界/快照）；`smoke_test` 若涉及核心不变量可加。文档：README 武将一览表、规则章节、–verify 计数、更新日志 + `VERSION`。运行 `mingw32-make test` + 大 fuzz。
+4. 规则实现优先复用 `takeHandCardAt/takeOwnCardAt/gainCard/consumeHandCard/noteCardUsed/noteKnownCard`；新技能伤害走统一入口 `g->dealSkillDamage(source, target, amount, elem)`（无伤害牌 `DamageContextGuard`，不再手工清 `hasDamageCard`）；不要按牌面字段手工比较身份，用 `samePhysicalCard`。
+5. 测试：在 `tests/selftest_rules.cpp`（或 `selftest_identity.cpp`）的 `runVerifyRules` 中找一个 `predXxx` + 场景（注册/标池/元数据、技能正例/反例/边界/快照），公共夹具在 `selftest_common.h`；`smoke_test` 若涉及核心不变量可加。文档：README 武将一览表、规则章节、–verify 计数、更新日志 + `VERSION`。运行 `mingw32-make test` + 大 fuzz。
 
 ### 10.2 新增卡牌
 
 1. `src/card.h`：在 `CardType` 枚举中加牌名（注意 `CARD_TYPE_COUNT` 自动变化，所有 `[CARD_TYPE_COUNT]` 数组自动适配）、`DECK`/`MOUNT_DECK` 增加花色点数条目、`cardNameOf` 加名称、必要时 `isBasicCardType/isDelayTrickCard/isEquipCard/...` 和 `weaponRangeOf/weaponRank/armorRank`、`cardLabel` 文案。
-2. `src/game_cards.cpp`：新增 `useXxx`；在 `Game::use...` 调用处（AI 出牌阶段 `aiPlayPhase`、玩家直选 `tryPlayHandCard`、`legalTargets`、目标选择、无懈/距离/次数、响应处理）接入；状态影响若新则更新 `validateInvariants` 与 snapshot；`showRuleHelp` 更新。若牌数是新的 153/160 计数，同步 `smoke_test`/README。
-3. `tests/selftest.cpp` 增加正例/边界/非法目标场景；需要时更新 `README` 和版本日志。
+2. `src/game_cards.cpp`（【杀】与武器/防具相关放 `src/game_sha.cpp`）：新增 `useXxx`；在 `Game::use...` 调用处（AI 出牌阶段 `aiPlayPhase`、玩家直选 `tryPlayHandCard`、`legalTargets`、目标选择、无懈/距离/次数、响应处理）接入；状态影响若新则更新 `validateInvariants` 与 snapshot；`showRuleHelp` 更新。若牌数是新的 153/160 计数，同步 `smoke_test`/README。
+3. `tests/selftest_rules.cpp` 增加正例/边界/非法目标场景；需要时更新 `README` 和版本日志。
 
 ### 10.3 新增模式
 
 1. `src/mode.h`：继承 `GameMode` 实现参数和钩子；`ModeRegistry::Holder()` 末尾 `registerMode` 风格 `List.push_back(unique_ptr<GameMode>(new ModeXxx(...)))`（追加）。
 2. 若人数 >2：`main` 菜单/`Game::setMode` 流程在 `game.h/game_core.cpp` 的 `run()` 中按 `mode` 类型调用座位初始化（如 `setupTeamSeats/setupIdentitySeats` 或新 `setupXxxSeats`），`ModeRegistry` 序号变化会反映到 README/测试自动循环（`ModeRegistry::count()` 已用于 selftest 的快照/回放/重放、fuzz `--mode all`、simulation 列表）。
 3. 队伍/身份/胜负：更新 `sameTeam/enemiesOf/alliesOf/firstAliveEnemy/seatMapText` 等；`assignIdentities` 如涉及身份。快照 `modeIdx` 与 `seatOrder` 会自动保存，但仍需验证。
-4. 更新 `showRuleHelp`/README/菜单文案；`tests/selftest.cpp` 的 `runVerify()` 自动覆盖新模式的快照/回放/重放（循环 `ModeRegistry::count()`），另加模式专属规则场景。
+4. 更新 `showRuleHelp`/README/菜单文案；`tests/selftest.cpp` 的 `runVerify()` 自动覆盖新模式的快照/回放/重放（循环 `ModeRegistry::count()`），另加模式专属规则场景到 `tests/selftest_rules.cpp` / `selftest_identity.cpp`。
 
 ### 10.4 新增自检场景 / 修改快照
 
-- 新场景加在 `tests/selftest.cpp` 的 `runVerify()` 中，用 `vr.check(...)`；每个场景用固定 seed 的 `Game g(0x....);`，必要时先用 `takeCardMatching`/`gainCard` 构造手牌并用 `ScopedCoutCapture` 吞输出；修改状态后用 `g.validateInvariants(&err)` 断言；快照变形测试需 `turnBoundaryHook` + `StopRun`（参考已有 `runAndSnapshotAtTurn`）。计数更新到 README 的 `--verify` 数字。
-- 修改快照字段：见第 5.4 节；`SGS_SNAPSHOT` 版本号递增并在 `snapshot.cpp` 顶部注释、README/CONTRIBUTING 说明；`tests/selftest.cpp` 里旧的 `"SGS_SNAPSHOT 99\n"` 测试保留用于拒绝未来版本；`snapshot round-trip` 测试会覆盖；`corruptSnapshotDeckFlag` 解析 `g` 行时需同步新增字段。
+- 新场景加在 `tests/selftest_rules.cpp`（`runVerifyRules`）、`tests/selftest_rules_faq.cpp`（`runVerifyFaqRules`）或 `tests/selftest_identity.cpp`（`runVerifyIdentity`）中，用 `vr.check(...)`；公共夹具（`takeCardMatching/findGeneral/predXxx/ScopedConsoleInput/ReplayInput/setupIdentity5/8` 等）见 `tests/selftest_common.h`；核心/快照/回放类加到 `tests/selftest.cpp` 的 `runVerify()`。每个场景用固定 seed 的 `Game g(0x....);`，必要时先用 `takeCardMatching`/`gainCard` 构造手牌并用 `ScopedCoutCapture` 吞输出；修改状态后用 `g.validateInvariants(&err)` 断言；快照变形测试需 `turnBoundaryHook` + `StopRun`（参考已有 `runAndSnapshotAtTurn`）。计数更新到 README 的 `--verify` 数字。
+- 修改快照字段：见第 5.4 节；`SGS_SNAPSHOT` 版本号递增并在 `snapshot.cpp` 顶部注释、README/CONTRIBUTING 说明；`tests/selftest.cpp` 里旧的 `"SGS_SNAPSHOT 99\n"` 测试保留用于拒绝未来版本；`snapshot round-trip` 测试会覆盖；`corruptSnapshotDeckFlag`（`tests/selftest_common.h`）解析 `g` 行时需同步新增字段。
 
 ---
 
@@ -408,9 +417,9 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 ## 12. 交接自检清单（接手后 30 分钟内）
 
 - [ ] 读本文 + `CONTRIBUTING.md` + `README.md` 的更新日志/工程约定/官方规则核对记录。
-- [ ] 在项目根目录运行 `mingw32-make test`（或 CMake/CTest），确认 smoke 212 / verify 863 / fuzz 小规模通过；确认 `git status` 干净、分支 `main` 与 `origin/main` 同步。
-- [ ] 用 `python3 scripts/release_notes.py 1.2.10` 验证能提取当前版本发布说明；看 `gh release list` 最近 Release 与三平台产物。
-- [ ] 第 8 节 P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）、P2-7（`v1.2.9`）与 Windows MinGW 静态链接热修（`v1.2.10`）已完成；接下来按需推进 Step 5（渐进重构 + 统一技能伤害入口）与 Step 2（README 清理与 `check_version.py`）。
+- [ ] 在项目根目录运行 `mingw32-make test`（或 CMake/CTest），确认 smoke 212 / verify 895 / fuzz 小规模通过；确认 `git status` 干净、分支 `main` 与 `origin/main` 同步。
+- [ ] 用 `python3 scripts/release_notes.py 1.2.11` 与 `python3 scripts/check_version.py`（含 `--check-self`）验证版本说明与更新日志一致；看 `gh release list` 最近 Release 与三平台产物。
+- [ ] 第 8 节 P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）、P2-7（`v1.2.9`）、Windows MinGW 静态链接热修（`v1.2.10`）与架构第一弹（`v1.2.11`）已完成；接下来按路线推进 Step 6（`v1.2.12`：快照结构化 `SGS_SNAPSHOT 4` + 零浪费构造 + 武将模块按势力拆分）与 README 历史章节清理。
 - [ ] 若继续改代码：先建任务列表，按第 11 节先改 `VERSION` + README 更新日志，再提交、推送、观察 CI Release。
 - [ ] 每次完成后把摘要追加到 `.workbuddy/memory/YYYY-MM-DD.md`（工作区记忆，不提交）。
 
@@ -420,14 +429,14 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 
 - 游戏构造与主循环：`src/game.h` `Game(seed)`、`run()`、`runLoop()`、`turnBoundaryHook`；`src/game_core.cpp`。
 - 状态不变量：`Game::validateInvariants(std::string*)`（`src/game_core.cpp`）、`InvariantViolation`；`enforceInvariants` 为文件内静态函数，触发点 `dealInitial/startTurn/runEnd`。
-- 快照：`src/snapshot.cpp` `saveSnapshot()/loadSnapshot()`；`SGS_SNAPSHOT 3`；`tests/selftest.cpp` `runAndSnapshotAtTurn/resumeFromSnapshot/corruptSnapshotDuplicateUid/corruptSnapshotDeckFlag`。
+- 快照：`src/snapshot.cpp` `saveSnapshot()/loadSnapshot()`；`SGS_SNAPSHOT 3`；`tests/selftest_common.h` `runAndSnapshotAtTurn/resumeFromSnapshot/corruptSnapshotDuplicateUid/corruptSnapshotDeckFlag`。
 - 身份局 AI 公开信念：`Player::lordStance`、`Game::recordPublicAction/aiHostility/aiIsAlly/aiIsFoe/omniscientAI/aiPickFanjianSuit`（`game.h/game_core.cpp/game_skills.cpp`）。
 - 选牌/边界：`playerPickHandCard/playerPickOwnCard/playerPickTypeCard`（`game_play.cpp`）；`takeHandCardAt`（`player.cpp`）；`takeOwnCardAt`（`game_play.cpp`）。
-- 伤害上下文：`DamageSourceGuard`（`game.h/game_core.cpp`）、`hasDamageCard/currentDamageCard`、`Player::takeDamage`（`player.cpp`）、`Game::dealGanglieDamage` 逻辑在 `general.cpp` 刚烈、反间在 `game_skills.cpp`。
+- 伤害上下文：`DamageContextGuard`（`game.h/game_core.cpp`，两重载）、`Game::dealSkillDamage`（`game_core.cpp`）、`Player::takeDamage`（`player.cpp`）；旧 `DamageSourceGuard` 保留；`src/` 中不再有守卫外的手工 `hasDamageCard/currentDamageCard` 改写；【杀】链路在 `src/game_sha.cpp`。
 - 武将注册/池：`src/general.h` `GeneralRegistry::Holder()`、`GeneralPoolRegistry::drawFromPool`；`src/general.cpp` 技能实现与 `GeneralZhouYu` 等。
 - 模式：`src/mode.h` `ModeRegistry::Holder()`、`ModeIdentity`；`src/mode.cpp` 身份胜负。
-- 自检入口：`tests/selftest.cpp` `runVerify()`、`runFuzz()`、`ScriptedInput/ReplayInput/shrinkActions`、`main()` CLI。
-- 发布：`scripts/release_notes.py`、`.github/workflows/ci.yml`、`VERSION`、`README.md` 更新日志。
+- 自检入口：`tests/selftest.cpp` `runVerify()`/`runFuzz()`/`main()` CLI；`tests/selftest_rules.cpp` `runVerifyRules()`；`tests/selftest_rules_faq.cpp` `runVerifyFaqRules()`；`tests/selftest_identity.cpp` `runVerifyIdentity()`；公共夹具 `tests/selftest_common.h`。
+- 发布：`scripts/release_notes.py`、`scripts/check_version.py`、`.github/workflows/ci.yml`、`VERSION`、`README.md` 更新日志。
 - 本机已知备忘：`mingw32-make`（无 `make`）、`g++ 16.2`、CMake/Ninja/ctest、`gh` 已登录、工作区路径含空格与括号；Windows 控制台 UTF-8 65001。
 
 ---

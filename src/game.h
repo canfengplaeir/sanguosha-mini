@@ -49,6 +49,24 @@ class Game* g;
 class Player* prev;
 };
 
+// 伤害上下文（伤害来源 + 本次伤害牌）的统一 RAII 守卫：构造时保存旧值并设置，
+// 析构时原样恢复；支持任意嵌套（如【反间】→【刚烈】→反伤、【杀】→【刚烈】→反伤）。
+// 无伤害牌重载用于技能/环境伤害（hasDamageCard=false，避免【奸雄】误拿外层的伤害牌）；
+// 带牌重载用于有实体伤害牌的牌伤害（【杀】/【决斗】/【火攻】/【南蛮入侵】/【万箭齐发】等）。
+class DamageContextGuard {
+public:
+DamageContextGuard(class Game* game, class Player* src);
+DamageContextGuard(class Game* game, class Player* src, const Card& dmgCard);
+~DamageContextGuard();
+DamageContextGuard(const DamageContextGuard&) = delete;
+DamageContextGuard& operator=(const DamageContextGuard&) = delete;
+private:
+class Game* g;
+class Player* prevSrc;
+bool prevHas;
+Card prevCard;
+};
+
 class Game {
 public:
 public:
@@ -81,8 +99,11 @@ bool forceAllAI = false;      // 静默模拟：所有座位都按 AI 处理
 // 【曹操·奸雄】当前正在结算伤害的“伤害牌”（实体牌副本）；hasDamageCard=false 表示无来源牌（闪电等）
 Card currentDamageCard;
 bool hasDamageCard = false;
-// 当前正在结算的伤害来源角色（无来源如【闪电】为 NULL）；由 DamageSourceGuard 维护
+// 当前正在结算的伤害来源角色（无来源如【闪电】为 NULL）；由 DamageContextGuard / DamageSourceGuard 维护
 Player* currentDamageSource = NULL;
+// 统一技能/环境伤害入口：以无伤害牌上下文（source 可为 NULL）对 target 造成 dmg 点 elem 属性伤害；
+// 自动处理来源守卫、清空伤害牌（不触发【奸雄】）与嵌套恢复，并沿用 takeDamage 的藤甲/白银狮子/铁索/濒死语义。
+void dealSkillDamage(Player* source, Player* target, int dmg, int elem = ELEM_NONE);
 bool modePreset = false;      // 模式已由外部指定，跳过 chooseMode()
 bool omniscientAI = false;    // 身份局 AI 是否开启全知视角（默认 false：只用公开信息与 lordStance 信念；true 退化为 sameTeam）
 // ==================== 身份局铺路：主公 / 身份 / 拼点 ====================
@@ -301,7 +322,7 @@ bool useJieyinSkill(Player* current);                                 // 孙尚�
 bool useQingnangSkill(Player* current);                               // 华佗【青囊】
 bool useLijianSkill(Player* current);                                 // 貂蝉【离间】
 bool useFanjianSkill(Player* current);                                // 周瑜【反间】
-void duelLoop(Player* src, Player* dst);                              // 决斗结算公共循环（useDuel 与【离间】共用）
+void duelLoop(Player* src, Player* dst, const Card* dmgCard = NULL);  // 决斗结算公共循环（useDuel 与【离间】共用；dmgCard 为伤害牌，可为 NULL）
 void notifyLoseEquipment(Player* p, const Card& c);                   // 装备区失去牌后的通知（孙尚香【枭姬】）
 int pickOwnCardMenu(Player* p, const std::string& title, bool allowCancel); // 自选一张自己的牌（手牌或装备，返回弃牌编号）
 int pickJijiuRedCard(Player* p);                                      // 华佗【急救】：挑一张红色牌（手牌或装备区）的 r 编号（AI 用），无则 -1

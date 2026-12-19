@@ -41,7 +41,12 @@ add_executable(smoke_test tests/smoke_test.cpp)
 target_link_libraries(smoke_test PRIVATE sgs_core)
 add_test(NAME smoke_test COMMAND smoke_test)
 
-add_executable(sgs_selftest tests/selftest.cpp)
+add_executable(sgs_selftest
+    tests/selftest.cpp
+    tests/selftest_rules.cpp
+    tests/selftest_rules_faq.cpp
+    tests/selftest_identity.cpp)
+target_include_directories(sgs_selftest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
 target_link_libraries(sgs_selftest PRIVATE sgs_core)
 add_test(NAME selftest_verify COMMAND sgs_selftest --verify)
 add_test(NAME selftest_fuzz_ai

@@ -496,14 +496,10 @@ cout << "  【刚烈】没有伤害来源，无法发动。" << endl;
 return;
 }
 if (src == victim) return;
-// 【刚烈】造成的 1 点伤害不是由某张牌造成的：临时清空当前伤害牌，避免曹操【奸雄】误拿此前命中夏侯惇的牌
+// 【刚烈】造成的 1 点伤害不是由某张牌造成的：走无伤害牌技能伤害入口（内部恢复伤害上下文），
+// 避免曹操【奸雄】误拿此前命中夏侯惇的牌
 auto dealGanglieDamage = [&](Player* target) {
-bool prevHas = g->hasDamageCard;
-Card prevCard = g->currentDamageCard;
-g->hasDamageCard = false;
-{ DamageSourceGuard dsg(g, victim); target->takeDamage(1); }
-g->hasDamageCard = prevHas;
-g->currentDamageCard = prevCard;
+g->dealSkillDamage(victim, target, 1);
 };
 bool use = false;
 if (victim->isAI) {

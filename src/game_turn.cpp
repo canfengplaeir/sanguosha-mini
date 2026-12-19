@@ -428,10 +428,7 @@ if (suit == 0 && point >= 2 && point <= 9) {
 cout << "  [闪电]判定生效！" << current->name << " 受到 3 点雷电伤害！" << endl;
 current->judgeArea.erase(current->judgeArea.begin() + i);
 discardPile.push_back(physicalCard(judgeCard));
-{
-DamageSourceGuard dsg(this, NULL); // 闪电是无来源伤害（不触发刚烈/反馈）
-current->takeDamage(3, ELEM_THUNDER);
-}
+dealSkillDamage(NULL, current, 3, ELEM_THUNDER); // 闪电是无来源、无伤害牌的环境伤害（不触发刚烈/反馈/奸雄）
 // [修复3] 闪电致死或身份局主公因连环传导阵亡，立即停止后续判定
 if (current->isDead || (isIdentityMode() && mode != NULL && mode->isGameOver(this))) return;
 } else {

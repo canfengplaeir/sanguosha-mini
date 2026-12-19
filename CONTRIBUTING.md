@@ -29,17 +29,17 @@ cmake --build build-asan --parallel && ctest --test-dir build-asan --output-on-f
 
 | 目录 / 文件 | 说明 |
 | --- | --- |
-| `src/game_*.cpp`、`src/card.h`、`src/player.*`、`src/general.*`、`src/mode.*` | 规则内核（纯规则，不直接读取 stdin） |
+| `src/game_*.cpp`、`src/card.h`、`src/player.*`、`src/general.*`、`src/mode.*` | 规则内核（纯规则，不直接读取 stdin）；其中 `src/game_sha.cpp` 专注【杀】结算与武器/防具链路，`src/game_cards.cpp` 专注基础牌与锦囊 |
 | `src/ai.*` | AI 策略层（候选评估、记牌、技能判断） |
 | `src/snapshot.cpp`、`src/rng.h` | 可复现性基础：快照/恢复、确定性 RNG |
 | `src/console.*`、`src/main.cpp` | 控制台交互层 |
 | `src/simulation.*` | AI 静默模拟 |
 | `tests/smoke_test.cpp` | 冒烟回归（不变量、牌堆守恒、核心规则） |
-| `tests/selftest.cpp` | 自检程序 `sgs_selftest`（verify / fuzz / replay） |
-| `.github/workflows/ci.yml` | 多平台 CI |
+| `tests/selftest.cpp`、`tests/selftest_common.h`、`tests/selftest_rules*.cpp`、`tests/selftest_identity.cpp` | 自检程序 `sgs_selftest`（核心/CLI + 规则与身份局子套件 + 公共夹具头，verify / fuzz / replay） |
+| `.github/workflows/ci.yml` | 多平台 CI（含 `version_check` 版本门禁） |
 | `README.md`、`build-guide.txt` | 使用说明、更新日志与构建说明 |
 | `HANDOFF.md` | AI/新人交接文档（现状、架构入口、已知问题与下一步路线） |
-| `VERSION`、`scripts/release_notes.py` | 当前版本号与 Release 说明提取脚本（CI 发布任务使用） |
+| `VERSION`、`scripts/release_notes.py`、`scripts/check_version.py` | 当前版本号、Release 说明提取脚本（CI 发布任务使用）与版本/更新日志一致性门禁脚本（CI `version_check` 使用） |
 
 新增文件请放到对应职责目录，不要继续把新逻辑堆进单个大文件。规则层改动优先走既有统一入口：
 
@@ -49,6 +49,7 @@ cmake --build build-asan --parallel && ctest --test-dir build-asan --output-on-f
 - 实体牌身份比较：`samePhysicalCard`（不要按“牌型+花色+点数”比较，牌堆中有同名同花色的牌）
 - 虚拟牌（如【国色】）离场还原：`physicalCard` / `physType`，并保持 `Card::name` 同步
 - 玩家选牌：`Game::playerPickHandCard` / `Game::playerPickOwnCard`
+- 伤害来源与伤害牌上下文：`DamageContextGuard`（有牌/无牌两重载，构造设置、析构恢复）；技能/环境伤害优先走 `Game::dealSkillDamage(source, target, dmg, elem)`（无伤害牌上下文，不触发【奸雄】，`source` 可为 NULL），不要再手工改写 `hasDamageCard` / `currentDamageCard`
 
 ## 3. 提交信息规范（Conventional Commits）
 
@@ -143,7 +144,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
    - 用 `scripts/release_notes.py` 从 README 更新日志提取对应版本说明作为 Release 正文；
    - 打包并上传三平台构建产物到 GitHub Release（Windows x64 zip、Linux x86_64 tar.gz、macOS tar.gz）；
    - 若同名 Release 已存在，则覆盖更新产物与说明（`gh release upload --clobber`）。
-5. **本地自检**：`python3 scripts/release_notes.py 1.2.10` 应能输出对应版本说明（不写 `VERSION` 时重复推送 `main` 只会刷新同一版本产物，不会自动升版）。
+5. **本地自检**：`python3 scripts/release_notes.py 1.2.11` 应能输出对应版本说明，`python3 scripts/check_version.py`（可加 `--check-self` 自测）应通过（不写 `VERSION` 时重复推送 `main` 只会刷新同一版本产物，不会自动升版）。
 
 ## 5. 分支与 PR 流程
 
@@ -159,7 +160,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
 
 - [ ] `make test` 通过（或 `ctest` 4 项全过），且 `sgs_selftest --verify` 无失败；
 - [ ] 编译零错误、尽量零警告（`-Wall -Wextra -Wshadow`）；
-- [ ] 规则改动：附官方 FAQ / 规则链接或出处，并在 `tests/selftest.cpp` 增加对应场景；
+- [ ] 规则改动：附官方 FAQ / 规则链接或出处，并在 `tests/selftest_rules.cpp`（或 `selftest_rules_faq.cpp` / `selftest_identity.cpp`）增加对应场景；
 - [ ] 状态结构改动：同步更新 `Game::saveSnapshot` / `loadSnapshot`（并提升 `SGS_SNAPSHOT` 版本号），确认快照 round-trip 与续跑等价测试通过；
 - [ ] 新武将 / 新卡牌：在 `GeneralRegistry` / 牌表登记，并补充至少一个 `--verify` 场景与 AI 行为（如适用）；
 - [ ] 随机性：只能使用 `Game` 持有的 `Rng`（`rng.below` / `rng.shuffle`），禁止 `rand()`、`std::random_device`、`std::shuffle`、`std::uniform_int_distribution` 等跨标准库不一致的接口；
@@ -167,7 +168,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
 - [ ] 不提交构建产物（`build/`、`build-cmake/`、`*.exe`、`*.o`、`failures/` 等已在 `.gitignore`）；
 - [ ] 源码与文档保持 **UTF-8** 编码，换行统一 LF；
 - [ ] 公共接口变更需同步更新 `README.md` / `build-guide.txt` 中的相关说明；
-- [ ] 已递增根目录 `VERSION`，并在 `README.md`「更新日志」顶部新增对应 `### vX.Y.Z（日期）` 条目，且 `python3 scripts/release_notes.py <version>` 输出正确；
+- [ ] 已递增根目录 `VERSION`，并在 `README.md`「更新日志」顶部新增对应 `### vX.Y.Z（日期）` 条目，且 `python3 scripts/check_version.py` 与 `python3 scripts/release_notes.py <version>` 输出正确；
 - [ ] 确认 CI 全绿后 Release 任务能自动产出三平台产物（首次发布或修改工作流时检查 Actions 日志与 Release 页面）。
 
 ## 7. 代码风格约定
@@ -182,10 +183,10 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
 
 ## 8. 新增内容放置指南
 
-- **新卡牌**：在 `src/card.h` 的 `CardType` 与牌表 / `cardNameOf` / 分类函数中登记；结算逻辑放 `src/game_cards.cpp` 并通过 `consumeHandCard` 统一入口；同时在 `tests/selftest.cpp` 添加场景。
+- **新卡牌**：在 `src/card.h` 的 `CardType` 与牌表 / `cardNameOf` / 分类函数中登记；结算逻辑放 `src/game_cards.cpp`（【杀】与武器/防具相关放 `src/game_sha.cpp`）并通过 `consumeHandCard` 统一入口；同时在 `tests/selftest_rules.cpp` 添加场景。
 - **新武将**：继承 `StandardGeneral`（进入标将池）或 `General`，实现技能钩子；按现状可在 `general.h` 声明类、在 `general.cpp` 实现技能；自检需覆盖主动技能与 AI 判断。
 - **新游戏模式**：继承 `GameMode` 并在 `ModeRegistry` 注册；涉及座位/队伍/牌堆配置时确认 `validateInvariants` 与快照能正确恢复。
-- **新自检场景**：加到 `tests/selftest.cpp` 的 `runVerify()`；需要中断/恢复用 `turnBoundaryHook`；发现回归时在 commit message 中附复现 seed 与命令。
+- **新自检场景**：加到 `tests/selftest_rules.cpp`（`runVerifyRules`）、`tests/selftest_rules_faq.cpp`（`runVerifyFaqRules`）或 `tests/selftest_identity.cpp`（`runVerifyIdentity`）中，公共夹具见 `tests/selftest_common.h`；核心/快照/回放类加到 `tests/selftest.cpp` 的 `runVerify()`；需要中断/恢复用 `turnBoundaryHook`；发现回归时在 commit message 中附复现 seed 与命令。
 - **规则依据**：以游卡官方规则集 / 官方 FAQ / 武将页为准；若不同版本口径有差异，在代码注释与 `README.md`「官方规则核对记录」中写明采用的口径。
 
 ## 9. 行为准则

@@ -15,3 +15,5 @@ CMakeUserPresets.json
 .workbuddy/
 *.log
 dist/
+__pycache__/
+*.pyc

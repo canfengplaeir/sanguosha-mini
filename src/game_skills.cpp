@@ -946,8 +946,7 @@ discardOwnCardAt(current, bestR);
 current->lijianUsed = true;
 recordPublicAction(current, dst, -4); // 公开挑拨决斗 → 对目标视为攻击行为
 cout << "AI 决策(离间)：弃置一张牌，令 " << src->name << " 视为对 " << dst->name << " 使用【决斗】。" << endl;
-hasDamageCard = false;
-duelLoop(src, dst);
+duelLoop(src, dst); // 离间决斗无实体伤害牌（默认 dmgCard=NULL）
 return true;
 }
 // 玩家：先选弃置的牌（手牌或装备），再选决斗的使用者与目标
@@ -995,8 +994,7 @@ current->lijianUsed = true;
 recordPublicAction(current, dst, -4);
 cout << "  " << current->name << " 发动【离间】，弃置一张牌，令 " << src->name << " 视为对 " << dst->name
 << " 使用【决斗】（此【决斗】不能被【无懈可击】响应）。" << endl;
-hasDamageCard = false;
-duelLoop(src, dst);
+duelLoop(src, dst); // 离间决斗无实体伤害牌（默认 dmgCard=NULL）
 return true;
 }
 
@@ -1006,7 +1004,7 @@ return true;
 //   · 目标先选花色（AI 只能依据公开信息估算周瑜手牌花色分布：明牌记忆 + 未知牌池超几何期望；玩家菜单四选一）；
 //   · 周瑜再选择交出的手牌（AI 优先给出与所选花色不同且保留价值最低的牌，确保造成伤害）；
 //   · 牌经 takeHandCardAt(idx, false) 离开手牌 → 目标 gainCard(c, false)；展示公开，其他角色记入明牌记忆；
-//   · 花色不吻合时由周瑜造成 1 点无伤害牌的技能伤害（清空 hasDamageCard，避免【奸雄】误拿此前牌）。
+//   · 花色不吻合时由周瑜造成 1 点无伤害牌的技能伤害（经 dealSkillDamage 以无牌上下文守卫，避免【奸雄】误拿此前牌）。
 // 【v1.2.8 反间非透视】目标 AI 选花色只读公开信息（observer 自己的手牌/明牌记忆/场上明牌/牌堆花色分布），
 // 严禁读取 source->handCards 任何元素的牌面/花色（仅允许使用公开的手牌张数 source->handCards.size()）。
 // 期望张数公式：expected[s] = knownSuit[s] + unknownH * remSuit[s] / remTotal
@@ -1169,15 +1167,7 @@ cout << "  " << current->name << " 发动【反间】，" << target->name << " �
 << "，获得并展示你的一张手牌: " << cardLabel(given) << "。" << endl;
 if (given.suit != chosenSuit) {
 cout << "  花色不吻合，【反间】对 " << target->name << " 造成 1 点伤害！" << endl;
-bool prevHas = hasDamageCard;
-Card prevCard = currentDamageCard;
-hasDamageCard = false; // 技能伤害无伤害牌，避免【奸雄】误拿此前结算的牌
-{
-DamageSourceGuard dsg(this, current);
-target->takeDamage(1);
-}
-hasDamageCard = prevHas;
-currentDamageCard = prevCard;
+dealSkillDamage(current, target, 1); // 无伤害牌技能伤害（无牌上下文守卫），避免【奸雄】误拿此前结算的牌
 } else {
 cout << "  花色吻合，【反间】不造成伤害。" << endl;
 }

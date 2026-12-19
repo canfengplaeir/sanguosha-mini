@@ -752,6 +752,40 @@ if (g) g->currentDamageSource = src;
 }
 DamageSourceGuard::~DamageSourceGuard() { if (g) g->currentDamageSource = prev; }
 
+// —— 伤害上下文守卫（来源 + 伤害牌）——
+DamageContextGuard::DamageContextGuard(Game* game, Player* src)
+: g(game), prevSrc(game ? game->currentDamageSource : NULL),
+  prevHas(game ? game->hasDamageCard : false), prevCard(game ? game->currentDamageCard : Card()) {
+if (g) {
+g->currentDamageSource = src;
+g->hasDamageCard = false; // 技能/环境伤害无实体伤害牌
+g->currentDamageCard = Card();
+}
+}
+DamageContextGuard::DamageContextGuard(Game* game, Player* src, const Card& dmgCard)
+: g(game), prevSrc(game ? game->currentDamageSource : NULL),
+  prevHas(game ? game->hasDamageCard : false), prevCard(game ? game->currentDamageCard : Card()) {
+if (g) {
+g->currentDamageSource = src;
+g->hasDamageCard = true;
+g->currentDamageCard = dmgCard;
+}
+}
+DamageContextGuard::~DamageContextGuard() {
+if (g) {
+g->currentDamageSource = prevSrc;
+g->hasDamageCard = prevHas;
+g->currentDamageCard = prevCard;
+}
+}
+
+// 统一技能/环境伤害入口：无伤害牌上下文 + 来源守卫；target->takeDamage 内部再触发藤甲/白银狮子/濒死/铁索等
+void Game::dealSkillDamage(Player* source, Player* target, int dmg, int elem) {
+if (target == NULL || dmg <= 0) return;
+DamageContextGuard dcg(this, source);
+target->takeDamage(dmg, elem);
+}
+
 // 判定结果是否对该判定的“判定者”有利（供【鬼才】AI 与人类提示参考）
 bool Game::judgeCardGood(int judgeKind, const Card& c) const {
 switch (judgeKind) {

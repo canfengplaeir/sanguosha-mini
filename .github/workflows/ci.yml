@@ -11,6 +11,16 @@ permissions:
   contents: read
 
 jobs:
+  version_check:
+    name: 版本与更新日志校验
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check VERSION / README changelog consistency
+        run: |
+          python3 scripts/check_version.py --check-self
+          python3 scripts/check_version.py
+
   linux:
     runs-on: ubuntu-latest
     strategy:
@@ -130,15 +140,16 @@ jobs:
 
   release:
     name: 发布 GitHub Release
-    needs: [linux, windows-mingw]
-    # 以 Linux + Windows 构建测试通过为准，不等待 macOS runner（避免其排队阻塞发布）：
+    needs: [linux, windows-mingw, version_check]
+    # 以 Linux + Windows 构建测试通过且版本门禁通过为准，不等待 macOS runner（避免其排队阻塞发布）：
     # macOS 成功后由 attach-macos 独立补传其产物；若 macOS 长时间排队被取消，Windows/Linux 照常发布。
     if: >-
       always() &&
       github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) &&
       needs.linux.result == 'success' &&
-      needs.windows-mingw.result == 'success'
+      needs.windows-mingw.result == 'success' &&
+      needs.version_check.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
