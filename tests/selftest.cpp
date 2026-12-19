@@ -417,9 +417,10 @@ int runVerify() {
         }
         vr.check(keptZ && kept5, "shrinkActions: preserves exactly the triggering actions");
     }
-    // 2e) 官方 FAQ 扩展矩阵与身份局矩阵
+    // 2e) 官方 FAQ 扩展矩阵、身份局矩阵与 v1.2.13 AI 策略套件
     runVerifyFaqRules(vr);
     runVerifyIdentity(vr);
+    runVerifyAi(vr);
     // 3) 同种子同策略重放：输出与终局逐字节一致
     for (int m = 0; m < ModeRegistry::count(); ++m) {
         for (int pol = 0; pol < 2; ++pol) {

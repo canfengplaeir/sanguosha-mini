@@ -262,6 +262,7 @@ std::vector<std::pair<int, int> > &zs, std::vector<std::string> &labels, int &po
 int aiPickTargetZone(Player* target, bool toThief, Player* thief, bool allowJudge = true);
 bool aiShouldUseHanbing(Player* current, Player* opponent, int realDmg);
 bool aiShouldDuel(Player* current, Player* opponent, int pSha);
+bool aiTryJiuSha(Player* current, Player* opponent, int pShan, int glRisk); // AI【酒杀】决策与连招执行（实杀/丈八/转化杀、白银狮子锁伤、明牌闪、斩杀线、方天/铁索）
 // —— 标准版扩展武将 AI 加强 ——
 bool aiShouldKurou(Player* current, Player* opponent);                      // 黄盖：是否发动【苦肉】
 std::vector<int> aiPickZhihengCards(Player* current, Player* opponent);    // 孙权：制衡要弃哪些手牌
@@ -273,6 +274,7 @@ bool playerPickTwoHandCards(Player* p, const std::string& title, int &first, int
 int playerPickTypeCard(Player* p, CardType t, const std::string& title, bool allowCancel);
 int playerPickTargetZone(Player* target, const std::string& title, bool allowJudge = true);
 int estimateHuogong(Player* self, Player* opponent, int &matchedPool, int &poolTotal);
+int aiHuogongKnownSuit(Player* self, Player* target); // 明牌火攻必中：已知目标有某花色且自己可弃同花色牌 → 返回花色 0..3，否则 -1
 int aiPickRevealIndex(Player* target, Player* attacker);
 void discardPhase(Player* current);
 bool confirm(Player* p, const std::string& q);

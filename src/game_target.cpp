@@ -198,6 +198,18 @@ s -= estimateResponse(current, f, CARD_TAO) / 3; // 残血敌人可能被【桃�
 } else {
 s += (4 - f->hp) * 8;
 }
+// 【明牌记牌】确知目标手里有【闪】→ 降低优先度；确知全部手牌且无【闪】→ 优先打必中目标
+{
+int knownTotal = 0;
+int knownShan = knownOppCount(current, CARD_SHAN, knownTotal, f);
+int knownTao = knownOppCount(current, CARD_TAO, knownTotal, f);
+if (knownShan > 0) s -= 22;
+if (knownTotal > 0 && (int)f->handCards.size() <= knownTotal && knownShan == 0) s += 20;
+if (f->hp <= 1) {
+if (knownTao > 0) s -= 22;
+else if (knownTotal > 0 && (int)f->handCards.size() <= knownTotal) s += 12; // 确知无桃，斩杀更稳
+}
+}
 if (f->armorType() == CARD_BAGUA_ZHEN) s -= 15;
 if (f->armorType() == CARD_RENWANG_DUN) s -= 10;
 // 【AI 应对·急救/救援】残血华佗回合外红色手牌可当【桃】；孙权为主公时吴势力救援多回 1 点 → 斩杀更稳再打
@@ -225,6 +237,13 @@ case CARD_JU_DUEL: {
 int pSha = estimateResponse(current, f, CARD_SHA);
 s = 100 - pSha;
 if (f->hp <= 2) s += 30;
+// 【明牌记牌】确知全部手牌且无【杀】→ 决斗几乎白赚 1 点伤害；确知有【杀】→ 降低优先度
+{
+int knownTotal = 0;
+int knownSha = knownOppCount(current, CARD_SHA, knownTotal, f);
+if (knownSha > 0) s -= 18;
+if (knownTotal > 0 && (int)f->handCards.size() <= knownTotal && knownSha == 0) s += 45;
+}
 s += enemyThreat(current, f) / 6;
 // 【AI 适配·刚烈】与夏侯惇决斗可能连续触发刚烈反制，风险高时优先换目标
 if (f->general != NULL && f->general->isGanglie() && f->hp > 1) {
@@ -235,12 +254,24 @@ break;
 }
 case CARD_HUOGONG:
 s = (int)f->handCards.size() * 8 + (f->hp <= 2 ? 30 : 0) + (f->armorType() == CARD_TENGJIA ? 25 : 0);
+// 【明牌记牌】确知目标手里有我可弃同花色牌→火攻必中；横置目标属性伤害可传导
+if (aiHuogongKnownSuit(current, f) != -1) s += 60;
+if (f->chained) s += 15;
 break;
 case CARD_SHUNSHOU:
 case CARD_GUOHECHAIQIAO:
 if (!aiWorthDisrupting(f, t == CARD_SHUNSHOU, current)) { s = -100000; break; } // 拆残血白银狮子=帮回血，跳过换人
 s = f->totalCards() * 10 + ((f->hasWeapon() || f->hasArmor() || f->hasOffMount() || f->hasDefMount()) ? 15 : 0)
 + (f->hp <= 2 ? 10 : 0) + enemyThreat(current, f) / 5;
+// 【明牌记牌】确知目标攥着【桃】/【无懈可击】/【闪】→ 优先拆/顺其手牌再展开进攻
+{
+int knownTotal = 0;
+int kv = knownOppCount(current, CARD_TAO, knownTotal, f)
++ knownOppCount(current, CARD_WUXIE, knownTotal, f)
++ knownOppCount(current, CARD_SHAN, knownTotal, f);
+if (kv > 0) s += min(kv, 4) * 18;
+if (knownTotal > 0 && (int)f->handCards.size() <= knownTotal) s += 8; // 全手牌已知更值得精准处理
+}
 if (f->weaponType() == CARD_ZHUGE_LIANNU) s += 20; // 连弩威胁最大，优先拆/牵
 // 【AI 应对·仁德/克己】刘备能把手牌交给队友、吕蒙能囤牌：优优先拆/牵他们
 if (f->general != NULL && (f->general->isRende() || f->general->isKeji())) s += 10;
@@ -257,7 +288,7 @@ if (f->weaponType() == CARD_ZHUGE_LIANNU) s += 25; // 连弩敌人必贴【乐�
 if (f->general != NULL && f->general->shaLimit() > 1) s += 20; // 咆哮类多刀武将必贴
 break;
 case CARD_JIEDAO:
-s = 20 + weaponScoreForAI(f, current, (CardType)f->weaponType()) / 4;
+s = 20 + weaponScoreForAI(f, current, (CardType)f->weaponType(), isMultiPlayerMode() ? (int)enemiesOf(f).size() : 1) / 4;
 break;
 case CARD_TIESUO:
 s = (f->armorType() == CARD_TENGJIA ? 40 : 10) + (f->chained ? -50 : 0) + (f->hp <= 2 ? 15 : 0);
@@ -266,12 +297,19 @@ default:
 s = 0;
 break;
 }
+if (isMultiPlayerMode() && aiIsFoe(current, f) && f->hp <= 2) {
+s += (f->hp <= 1 ? 12 : 6); // 同一敌意层级下优先收割残血目标，减少敌方行动轮次
+}
 if (isIdentityMode()) {
 // 身份局：按公开行为信念（aiHostility）给已表明的敌人加权、身份未明者降权
 int h = aiHostility(current, f);
 s += h / 4;
-if (h >= 100) s += 25;
-else if (h == 0) s -= 15;
+if (h >= 100) {
+s += 25;
+s += enemyThreat(current, f) / 4; // 已表明敌对者中优先压制威胁最高的（如跳反核心）
+if (f->hp <= 1) s += 12;
+else if (f->hp <= 2) s += 6;
+} else if (h == 0) s -= 15;
 }
 if (s > bestScore) { bestScore = s; best = f; }
 }
@@ -316,7 +354,7 @@ if (!q->hasWeapon()) continue;
 // 若范围内只有我方角色，宁可不借刀
 Player* forced = bestJiedaoForcedTarget(current, q);
 if (forced == NULL) continue;
-double s = 20 + weaponScoreForAI(q, current, (CardType)q->weaponType()) / 4;
+double s = 20 + weaponScoreForAI(q, current, (CardType)q->weaponType(), isMultiPlayerMode() ? (int)enemiesOf(q).size() : 1) / 4;
 s += (4 - forced->hp) * 6;                         // 被打目标越残血越值
 if (q->weaponType() == CARD_QINGGANG || q->weaponType() == CARD_ZHUQUE) s += 6;
 if (estimateResponse(current, q, CARD_SHA) < 40) s += 8; // 估算 q 大概率没杀 → 只能交武器
@@ -434,6 +472,11 @@ else if (t == CARD_SHA) v += 8;
 }
 // 【AI 应对·离间】敌方貂蝉本回合还能发动【离间】：男性角色可能被迫参与决斗，多留一张【杀】防身
 if (aiEnemyHasLijian(self) && t == CARD_SHA && self->general != NULL && !self->general->isFemale()) v += 5;
+// 【方天画戟】多人模式多目标潜力：有 2+ 潜在目标时提高保留价值，避免制衡/奇袭/弃牌误扔
+if (t == CARD_FANGTIAN && isMultiPlayerMode() && (int)enemiesOf(self).size() >= 2) {
+if (v < 58) v = 58;
+if ((int)self->handCards.size() <= 2) v += 6;
+}
 return v;
 }
 

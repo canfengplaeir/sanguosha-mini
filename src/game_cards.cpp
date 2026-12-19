@@ -615,7 +615,7 @@ if (opponent->isAI) {
 // 【AI 修复】不出【杀】= 武器被交走；出【杀】= 消耗一张杀、可能被闪掉，但可能反伤被逼杀的对象。
 bool canSha = hasShaForJiedao(opponent, forced);
 int pShanVs = estimateResponse(opponent, forced, CARD_SHAN);
-int wVal = weaponScoreForAI(opponent, current, (CardType)opponent->weaponType());
+int wVal = weaponScoreForAI(opponent, current, (CardType)opponent->weaponType(), isMultiPlayerMode() ? (int)enemiesOf(opponent).size() : 1);
 bool lethal = (forced->hp <= 1 && pShanVs < 60);
 if (!canSha) {
 willSha = false;

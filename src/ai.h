@@ -153,7 +153,8 @@ inline double hypergeomAtLeastK(int poolTotal, int targetCount, int sampleCount,
 }
 // ==================== AI 装备与手牌价值评估 ====================
 // AI 评估一张武器对当前局面的价值（分数越高越值得装备）
-inline int weaponScoreForAI(Player* self, Player* opp, CardType t) {
+// multiEnemyCount：当前存活敌对/潜在目标数（1v1=1；多人模式由 weaponScoreVsEnemies 传入存活敌人数）
+inline int weaponScoreForAI(Player* self, Player* opp, CardType t, int multiEnemyCount = 1) {
 int shaCnt = self->countCard(CARD_SHA);
 int score = weaponRank(t) * 10;
 switch (t) {
@@ -199,7 +200,24 @@ if (opp->hasOffMount() || opp->hasDefMount()) score += 24; // 2v2：对面有坐
 else score += 5;                                           // 对面无坐骑时只有攻击范围优势
 break;
 case CARD_FANGTIAN:
+if (multiEnemyCount >= 2) {
+// 多人模式：最后一张手牌【杀】可额外指定至多 2 名目标；手牌越少越接近触发条件，
+// 配合【酒】/属性【杀】时多目标收益更高（1v1 仍维持原偏低分）
+int mt = 14 + (multiEnemyCount >= 3 ? 8 : 0);
+int handN = (int)self->handCards.size();
+if (handN <= 2) mt += 14;
+else if (handN <= 3) mt += 6;
+bool hasJiu = (self->findCard(CARD_JIU) != -1 || self->isJiuActive);
+bool hasElemSha = false;
+for (size_t i = 0; i < self->handCards.size(); ++i) {
+if (self->handCards[i].type == CARD_SHA && self->handCards[i].attr != ELEM_NONE) { hasElemSha = true; break; }
+}
+if (hasJiu) mt += 10;
+if (hasElemSha) mt += 8;
+score += mt;
+} else {
 score -= 10; // 1v1 没有多目标收益
+}
 break;
 default: break;
 }

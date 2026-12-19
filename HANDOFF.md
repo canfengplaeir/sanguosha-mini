@@ -1,6 +1,6 @@
 # 三国杀 · 极简版 —— AI 交接文档
 
-> **交接基线**：2026-12-19 · 版本 `v1.2.12`（以根目录 `VERSION` 为准）
+> **交接基线**：2026-12-19 · 版本 `v1.2.13`（以根目录 `VERSION` 为准）
 > **仓库**：https://github.com/canfengplaeir/sanguosha-mini （public，默认分支 `main`）
 > **面向读者**：接手本项目的 AI / 开发者。请先完整阅读本文，再读 `CONTRIBUTING.md` 与 `README.md` 的「更新日志」「工程约定」「官方规则核对记录」。
 > **文档状态**：本交接文档自包含（工作区 `.workbuddy/memory/` 不随 git 分发，仅作本机辅助记忆）。
@@ -11,7 +11,7 @@
 
 这是一个 **C++17 控制台版《三国杀》极简实现**：已完成官方标准版 25 将 + 袁术 + 五虎补齐（共 28 名注册武将，27 名具名武将进入标将池）、5 种模式（1v1 / 无限火力 / 2v2 / 5 人、8 人身份局）、官方规则 FAQ 口径修正、确定性 RNG、可执行状态不变量、完整状态快照/恢复、以及自带 fuzz / 回放 / 自动缩小的自检程序 `sgs_selftest`。
 
-**当前不做**：联机 / Web 前端 / 新扩展包武将（这是用户明确的边界：先把单机逻辑和地基做扎实；未来若做联机倾向 Web，但当前不涉及）。**下一优先级**：P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）、P2-7 官方 FAQ 规则边界矩阵（`v1.2.9`）、Windows MinGW 静态链接热修（`v1.2.10`）、架构第一弹（`v1.2.11`：统一伤害上下文 `DamageContextGuard`/`dealSkillDamage`、`game_sha.cpp` 与自检模块拆分、`check_version.py` CI 门禁）与架构第二弹（`v1.2.12`：快照键值结构化 `SGS_SNAPSHOT 4` + 轻量 staging 构造 + 28 武将按势力拆分）均已完成；接下来按计划推进 `v1.2.13`（AI 逻辑深度进化：多人模式装备估值修复、无懈/桃酒/明牌记牌深化、身份局内奸控场与阵营协同 + 千局胜率回归）与 P1-4（README 历史章节清理）。
+**当前不做**：联机 / Web 前端 / 新扩展包武将（这是用户明确的边界：先把单机逻辑和地基做扎实；未来若做联机倾向 Web，但当前不涉及）。**下一优先级**：P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）、P2-7 官方 FAQ 规则边界矩阵（`v1.2.9`）、Windows MinGW 静态链接热修（`v1.2.10`）、架构第一弹（`v1.2.11`）、架构第二弹（`v1.2.12`）与 AI 逻辑深度进化 + `ai_play.cpp` 拆分 + 800 局跨模式基准（`v1.2.13`，P2-6 收口）均已完成；接下来按计划推进 P1-4（README 历史章节清理）与 P2-8（CI Actions 升级等）。
 
 ---
 
@@ -19,13 +19,13 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 版本 | `VERSION` = `1.2.12`（项目架构第二弹：快照升级 `SGS_SNAPSHOT 4`——`g`/`pflags` 行改为自描述 `key=value` 严格校验 + `Game` 私有 `SnapshotStagingTag` 轻量构造（不建默认 Player、不洗牌牌堆）；28 武将按势力拆为 `general_{shu,wu,wei,qun}.cpp`（注册下标 0..27 严格锁定，行为零变化 5 模式固定种子输出逐字节一致）；`v1.2.11` 为统一伤害上下文 + `game_sha.cpp`/自检模块拆分 + `check_version.py` 门禁；`v1.2.10` 为 Windows MinGW 静态链接热修；`v1.2.9` 为官方 FAQ 规则边界修复与回归矩阵；`v1.2.8` 为 AI 公开信息视角；`v1.2.7` 为 P0-1/P0-2 修复） |
-| 最近 Release | https://github.com/canfengplaeir/sanguosha-mini/releases/tag/v1.2.11 （`v1.2.11` CI 除 macOS 补传队列外全部 job 成功并已发布；`v1.2.12` 由本次推送触发 CI 自动发布） |
+| 版本 | `VERSION` = `1.2.13`（AI 逻辑深度进化 + `src/ai.cpp`/`src/ai_play.cpp` 拆分 P2-6 收口 + 800 局跨模式自对弈基准：方天画戟多人估值、白银狮子/枭姬/连营/连弩换装联动、`aiTryJiuSha` 避白银狮子/仁王盾/明牌闪与斩杀线、`aiShouldUseWuxie` 极性重构/留牌防自身乐/濒死救友、`aiHuogongKnownSuit` 明牌火攻必中、身份局内奸三阶段控场；`v1.2.12` 为 `SGS_SNAPSHOT 4` + 武将势力拆分；`v1.2.11` 为伤害上下文 + 模块拆分 + `check_version.py`；`v1.2.10` 为 Windows MinGW 静态链接；`v1.2.9` 为官方 FAQ 矩阵；`v1.2.8` 为 AI 公开信息视角；`v1.2.7` 为 P0-1/P0-2 修复） |
+| 最近 Release | https://github.com/canfengplaeir/sanguosha-mini/releases/tag/v1.2.12 （`v1.2.12` CI 7/7 全部绿并已发布；`v1.2.13` 由本次推送触发 CI 自动发布） |
 | 分支 | `main`（已推送，工作区干净） |
-| 最近已知 CI | `v1.2.11` run `50435738760`：`version_check`/linux gcc/linux clang/macos/windows-mingw/release 全部 success（`attach-macos` 排队补传）；`v1.2.12` 推送后由 CI 重新验证版本门禁、Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW（含 DLL 依赖门禁）并发布 Release |
-| 自动化测试 | `smoke_test`：**212 项检查**；`sgs_selftest --verify`：**1000 项检查**；fuzz 全模式 `ai`/`script` 各 1250 局全过 |
+| 最近已知 CI | `v1.2.12` run `50437131619` 7/7 全部 success；`v1.2.13` 推送后由 CI 重新验证版本门禁、Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW（含 DLL 依赖门禁）并发布 Release |
+| 自动化测试 | `smoke_test`：**212 项检查**；`sgs_selftest --verify`：**1066 项检查**；fuzz 全模式 `ai`/`script` 各 1250 局全过；800 局跨模式基准（seed `20261213`）零卡死零崩溃 |
 | 本地工具链 | Windows + MSYS2 MinGW-w64 `g++ 16.2.0`、`mingw32-make`、CMake 4.4.4、Ninja 1.13.2、Git 2.55、GitHub CLI 2.106（`gh auth` 已登录 `canfengplaeir`） |
-| 源码规模 | `src/` 28 个文件、`tests/` 6 个文件，合计约 1.65 万行（见第 4 节；单文件均 < 1500 行，`ai.cpp` 1381 / `tests/selftest_rules_faq.cpp` 1319 / `tests/selftest_rules.cpp` 1240 / `game_skills.cpp` 1175） |
+| 源码规模 | `src/` 29 个文件、`tests/` 7 个文件，合计约 1.72 万行（见第 4 节；`ai.cpp` 856 / `ai_play.cpp` 880，核心 AI 与规则文件均 < 1200 行） |
 | 编码 | 全部源码/文档 **UTF-8（无 BOM）、LF**；Windows 运行时控制台切代码页 65001 |
 
 ---
@@ -77,8 +77,8 @@ ctest --test-dir build-cmake --output-on-failure     # 4 个测试：smoke_test 
 
 ```bash
 ./sgs_selftest.exe --verify
-# 1000 项检查：RNG 确定性、故障注入（确认不变量必报错）、同种子重放逐字节一致、
-# 快照→恢复→续跑逐字节等价（覆盖全部 5 模式）、各模式规则/武将场景、输入录制回放与 ddmin 缩小
+# 1066 项检查：RNG 确定性、故障注入（确认不变量必报错）、同种子重放逐字节一致、
+# 快照→恢复→续跑逐字节等价（覆盖全部 5 模式）、各模式规则/武将/AI 策略场景、输入录制回放与 ddmin 缩小
 
 ./sgs_selftest.exe --fuzz --games 250 --mode all --policy ai     --seed 20261225 --out failures
 ./sgs_selftest.exe --fuzz --games 250 --mode all --policy script --seed 20261225 --out failures
@@ -136,17 +136,19 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 | `src/game_sha.cpp` | 【杀】结算链路（v1.2.11 从 `game_cards.cpp` 拆出）：`shaStrike`（流离/雌雄双股剑/贯石斧/青龙偃月刀/古锭刀/寒冰剑/麒麟弓/仁王盾/藤甲等）、`useZhangba`、`collectConvertSha/useShaWithCard/useConvertSha`、`pickExtraShaTargets`（方天画戟多目标）、`useSha` |
 | `src/game_cards.cpp` | 基础牌/锦囊牌结算：`consumeHandCard`（出牌统一入口）、`useTao/useJiu/useDuel/duelLoop/useGuohe/useShunshou/useWuzhongshengyou/useNanman/useWanjian/useTaoyuan/useWugu/useJiedao/useHuogong/useDelayJudge/useTiesuo/...`；`duelLoop(src, dst, dmgCard=NULL)` 以 `DamageContextGuard` 统一每次伤害的上下文 |
 | `src/game_skills.cpp` | 武将主动技能：`useZhihengSkill/useKurouSkill/useQixiSkill/useQixiAsGuohe/useGuoseSkill/useGuoseAsLebu/useRendeSkill/useJieyinSkill/useQingnangSkill/useLijianSkill/useFanjianSkill`；主公技 `askJijiang/useJijiang/askHujia/askFactionCard`；拼点 `pindian`；身份 `assignIdentities/setLord/identityWinner`；`notifyLoseEquipment`；`aiPickGuoseCard`；剧毒/判定相关 `flipJudgeCardFor` 在 `game_core.cpp` |
-| `src/ai.h/.cpp` | AI 记牌器（`buildUnknownPoolAll(..., const int cardNum[], ...)` / `buildUnknownPoolBySuitAll(..., bool withMounts, ...)`、`knownOppCount`、超几何概率 `estimateResponse/estimateResponseAtLeast/prepareEstimatePool`）、装备/目标/威胁/期望评分、各武将 AI、`aiPlayPhase` 主循环（`aiTriedMask` 位掩码 1仁德 2结姻 4青囊 8离间 16反间）、`aiPickRevealIndex/aiPickZhihengCards/aiPickQixiCard/aiPickFanjianSuit`（注意：`aiPickFanjianSuit` 见第 8 节隐藏信息问题） |
+| `src/ai.h` / `src/ai.cpp` | AI 策略估值与记牌层（`ai.cpp` 856 行）：`buildUnknownPoolAll`/`buildUnknownPoolBySuitAll`、`knownOppCount`、超几何概率 `estimateResponse`/`estimateResponseAtLeast`/`prepareEstimatePool`、`weaponScoreForAI(..., multiEnemyCount)`（方天多人估值）、`aiShouldUseWuxie`（极性重构/留牌防自身乐/濒死救友）、`aiTryJiuSha`（有效杀/避白银狮子/明牌闪/斩杀线/方天&铁索）、`aiHuogongKnownSuit`（明牌必中）、拆牵/寒冰/威胁/群体锦囊评估 |
+| `src/ai_play.cpp` | AI 出牌阶段与主动技能决策（v1.2.13 从 `ai.cpp` 拆出，880 行）：`aiShouldDuel`、`aiShouldKurou`、`aiPickZhihengCards`、`aiPickQixiCard`、`aiPlayPhase`（含白银狮子回血换装、孙尚香枭姬刷牌、陆逊连营清手、诸葛连弩多杀保护、明牌火攻阈值、`aiTriedMask` 1仁德 2结姻 4青囊 8离间 16反间） |
 | `src/snapshot.cpp` | `Game::saveSnapshot()` / `loadSnapshot(text, &error)`：文本格式 `SGS_SNAPSHOT 4`（`g`/`pflags` 行为自描述 `key=value`，经 `KvOut`/`KvIn` 集中读写与严格校验：必填键恰好一次、拒绝缺失/重复/未知键/非 key=value/非法布尔/整型越界；拒绝旧版 1/2/3 与未来版本）；加载用轻量 `Game staging(SnapshotStagingTag{})` 构建完整状态并校验，成功才整体提交（失败时原对象逐字节与 `turnBoundaryHook` 不变，成功清理旧钩子）（详见第 5.4 节） |
 | `src/main.cpp` | 主菜单循环、Windows UTF-8 代码页设置、`runAiSelfPlaySimulation` 调用 |
 | `src/simulation.h/.cpp` | AI vs AI 静默模拟，按局派生种子；支持身份局按阵营统计胜场 |
 | `tests/smoke_test.cpp` | 轻量冒烟回归（212 checks）：牌堆 153/160、同归于尽平局、实体牌 uid、明牌记忆、边界防护、不变量自检、反馈白银狮子等；纯 ASCII/UTF-8 单文件 |
-| `tests/selftest_common.h` | `sgs_selftest` 公共夹具头（约 688 行）：`InputAction`、`ScriptedInput/ReplayInput/ScopedConsoleInput`、`VerifyResult`、`runGameWithInput/runGameCaptured`、快照探针 `runAndSnapshotAtTurn/resumeFromSnapshot` 与 `SGS_SNAPSHOT 4` 键值行损坏辅助（`snapshotSplitLines/JoinLines/ReplaceField/RemoveField/AppendField/SetVersion`、`corruptSnapshotDuplicateUid/FirstPlayerHp/DeckFlag`）、`takeCardMatching/findGeneral/predXxx/containsPlayer/discardHas/setupIdentity5/8`、`shrinkActions` 等（自由函数全部 `inline`）；声明 `runVerifyRules/runVerifyFaqRules/runVerifyIdentity` |
-| `tests/selftest.cpp` | `sgs_selftest` 主入口（约 589 行）：CLI、RNG、不变量故障注入、快照变形与 P0 事务回归、`SGS_SNAPSHOT 4` 键值快照专项（全字段 round-trip / 严格校验 / 版本拒绝）、输入录制回放与 ddmin、`runFuzz()`、失败制品写入，并调用三个规则子套件 |
+| `tests/selftest_common.h` | `sgs_selftest` 公共夹具头（约 689 行）：`InputAction`、`ScriptedInput/ReplayInput/ScopedConsoleInput`、`VerifyResult`、`runGameWithInput/runGameCaptured`、快照探针 `runAndSnapshotAtTurn/resumeFromSnapshot` 与 `SGS_SNAPSHOT 4` 键值行损坏辅助（`snapshotSplitLines/JoinLines/ReplaceField/RemoveField/AppendField/SetVersion`、`corruptSnapshotDuplicateUid/FirstPlayerHp/DeckFlag`）、`takeCardMatching/findGeneral/predXxx/containsPlayer/discardHas/setupIdentity5/8`、`shrinkActions` 等（自由函数全部 `inline`）；声明 `runVerifyRules/runVerifyFaqRules/runVerifyIdentity/runVerifyAi` |
+| `tests/selftest.cpp` | `sgs_selftest` 主入口（约 590 行）：CLI、RNG、不变量故障注入、快照变形与 P0 事务回归、`SGS_SNAPSHOT 4` 键值快照专项（全字段 round-trip / 严格校验 / 版本拒绝）、输入录制回放与 ddmin、`runFuzz()`、失败制品写入，并调用四个子套件 |
 | `tests/selftest_rules.cpp` | 规则子套件（一，约 1240 行）：基础规则/武将/方天画戟/周瑜/v1.2.8 公开信息视角/v1.2.11 `DamageContextGuard` 与 `dealSkillDamage` 回归/v1.2.12 `GeneralRegistry` 0..27 顺序锁定（`runVerifyRules`） |
 | `tests/selftest_rules_faq.cpp` | 规则子套件（二，约 1319 行）：v1.2.9 官方 FAQ 扩展（杀链路、武器/防具/技能矩阵、周瑜全边界与拼点，`runVerifyFaqRules`） |
 | `tests/selftest_identity.cpp` | 身份局子套件（约 420 行）：5/8 人身份/胜负/群体锦囊/主公技/终局口径（`runVerifyIdentity`） |
-| `scripts/release_notes.py` / `scripts/check_version.py` | 发布说明提取（`python3 scripts/release_notes.py 1.2.12`）与版本门禁（校验 `VERSION` 单行语义化版本、README「更新日志」顶部 `### v<version>` 与 `VERSION` 一致、`extract_notes` 正文非空；支持 `--check-self` 13 例自测与路径参数；CI `version_check` job 运行） |
+| `tests/selftest_ai.cpp` | AI 策略子套件（v1.2.13 新增，约 450 行，`runVerifyAi`）：方天多人估值、白银狮子/枭姬/连营/连弩换装联动、酒杀不浪费与斩杀线、无懈留牌自保/判定自保/濒死救友/反无懈、明牌火攻必中、身份局内奸三阶段控场与日志零泄密复检 |
+| `scripts/release_notes.py` / `scripts/check_version.py` | 发布说明提取（`python3 scripts/release_notes.py 1.2.13`）与版本门禁（校验 `VERSION` 单行语义化版本、README「更新日志」顶部 `### v<version>` 与 `VERSION` 一致、`extract_notes` 正文非空；支持 `--check-self` 13 例自测与路径参数；CI `version_check` job 运行） |
 | `VERSION` / `README.md` / `CONTRIBUTING.md` / `build-guide.txt` | 版本号、主文档与更新日志、贡献/提交/版本/PR 规范、构建说明 |
 | `.github/workflows/ci.yml` | CI + 自动 Release（第 7 节） |
 | `CMakeLists.txt` / `Makefile` | CMake：`sgs_core` 静态库 + `sgs`/`smoke_test`/`sgs_selftest`；Makefile 等价无 CMake 构建（Windows 用 `mingw32-make`） |
@@ -223,7 +225,7 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 
 ---
 
-## 6. 规则与内容现状（v1.2.12）
+## 6. 规则与内容现状（v1.2.13）
 
 ### 6.1 模式（5 个）
 
@@ -272,7 +274,7 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 ### 7.1 测试层次
 
 1. `tests/smoke_test.cpp`：212 checks，覆盖牌堆 153/160、同归于尽平局、实体牌 uid/同牌面精确匹配、明牌记忆去重/清理、边界防护（越界选牌/装备/弃牌/取牌）、不变量注入自检、反馈白银狮子回血、国色虚拟牌还原等；专注核心不变量与回归，不依赖外部输入。
-2. `tests/selftest*.cpp`（`selftest.cpp` + `selftest_rules.cpp` + `selftest_rules_faq.cpp` + `selftest_identity.cpp`，公共夹具 `selftest_common.h`）`--verify`：1000 checks：
+2. `tests/selftest*.cpp`（`selftest.cpp` + `selftest_rules.cpp` + `selftest_rules_faq.cpp` + `selftest_identity.cpp` + `selftest_ai.cpp`，公共夹具 `selftest_common.h`）`--verify`：1066 checks：
    - RNG 同种子/不同种子/range；`deriveSeed` 独立；
    - 对 `validateInvariants` 故障注入（缺牌、重复 uid、账本漂移、体力越界、幽灵/重复明牌记忆）确认必报；
    - 三/五模式同种子重放逐字节一致；`script` 录制→`ReplayInput` 回放逐字节一致；
@@ -280,7 +282,7 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
    - 官方规则场景矩阵（`selftest_rules.cpp` / `selftest_rules_faq.cpp` / `selftest_identity.cpp`）：火攻自攻、集智无懈、洛神+鬼才、制衡白银狮子、急救红装备、奇袭/国色装备、武圣装备红牌（主动/响应/借刀/朱雀）、流离武器范围、铁索+藤甲传导、刚烈/反馈自伤守卫、AI 装备评估、方天画戟多目标/非最后手牌、身份局 5/8 人（座位/主公+1/分布/同阵营/胜负四口径/南蛮/桃园/多种子完整结算）、周瑜（注册与标池/英姿摸 3/反间非透视 AI 伤害+明牌记忆+快照+每回合限一次/玩家驱动花色吻合与不吻合/无手牌）、v1.2.8 公开信息视角（反间非透视/身份局 `lordStance`/日志脱敏/快照）、v1.2.9 官方 FAQ 回归矩阵（+331 项）、v1.2.11 伤害上下文回归（+32 项：`DamageContextGuard` 三层嵌套逐层恢复；`dealSkillDamage` 含 `source=NULL` 与空目标/非正伤害边界对曹操不触发【奸雄】且外层 `currentDamageCard/currentDamageSource` 不被破坏；【反间】对曹操不触发奸雄且外层上下文原样恢复；【反间】→【刚烈】技能伤害嵌套后上下文干净）、**v1.2.12 快照与注册表回归（+105 项：`SGS_SNAPSHOT 4` 全持久化字段 round-trip 与字段还原；缺失/重复/未知/非 key=value/非法布尔 `isLord=2`/`skipDrawPhase=2`/`omniscientAI=2`/越界 `lordStance=±101`/`identity=99`/`modeIdx=99`/`nextCardUid=0`/非整数/负账本/溢出整型全部拒绝且目标逐字节不变；拒绝 `SGS_SNAPSHOT 1/2/3/99`；5 模式回合边界快照头部均为 v4 且续跑逐字节等价；`GeneralRegistry` 0..27 名称/势力/体力/标将池顺序锁定与关键技能标签抽查）**、`shrinkActions` 合成 ddmin 单测。
 3. `--fuzz`：`ai` 全 AI 与 `script` 随机玩家输入；覆盖全部 5 模式；失败制品见第 3.2 节。
 4. `--replay <gameSeed>`：单局复现（可 `--policy script` 同时触发失败缩小）。
-5. `--verify` 的检查计数在 README 中随修改更新（当前 1000；新增测试请同步 README 数字）。
+5. `--verify` 的检查计数在 README 中随修改更新（当前 1066；新增测试请同步 README 数字）。
 
 ### 7.2 GitHub Actions（`.github/workflows/ci.yml`）
 
@@ -302,9 +304,9 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 
 ---
 
-## 8. 已知问题与待办（v1.2.12 更新）
+## 8. 已知问题与待办（v1.2.13 更新）
 
-> P0-1 / P0-2 已在 `v1.2.7` 修复，P1-3（AI 隐藏信息与日志脱敏）已在 `v1.2.8` 修复，P2-7（官方 FAQ 规则边界修复与回归矩阵）已在 `v1.2.9` 完成，Windows MinGW 独立分发静态链接与 CI 依赖门禁已在 `v1.2.10` 完成；`v1.2.11` 已完成伤害上下文统一收口（`DamageContextGuard`/`dealSkillDamage`）、`game_sha.cpp` 与自检模块拆分、`scripts/check_version.py` 与 CI `version_check` 门禁；**`v1.2.12` 已完成快照键值结构化 `SGS_SNAPSHOT 4` + 轻量 staging 构造（P2-5）与 28 武将按势力拆分 `general_{shu,wu,wei,qun}.cpp`（P2-6 主要部分）**。接下来按计划推进 `v1.2.13`（AI 逻辑深度进化）与 P1-4（README 历史章节清理）。
+> P0-1 / P0-2 已在 `v1.2.7` 修复，P1-3（AI 隐藏信息与日志脱敏）已在 `v1.2.8` 修复，P2-7（官方 FAQ 规则边界修复与回归矩阵）已在 `v1.2.9` 完成，Windows MinGW 独立分发静态链接与 CI 依赖门禁已在 `v1.2.10` 完成；`v1.2.11` 已完成伤害上下文统一收口（`DamageContextGuard`/`dealSkillDamage`）、`game_sha.cpp` 与自检模块拆分、`scripts/check_version.py` 与 CI `version_check` 门禁；`v1.2.12` 已完成快照键值结构化 `SGS_SNAPSHOT 4` + 轻量 staging 构造（P2-5）与 28 武将按势力拆分 `general_{shu,wu,wei,qun}.cpp`；**`v1.2.13` 已完成 AI 逻辑深度进化、800 局跨模式自对弈基准与 `src/ai.cpp` / `src/ai_play.cpp` 拆分（P2-6 收口）**。接下来按计划推进 P1-4（README 历史章节清理）与 P2-8（CI Actions 升级等）。
 
 ### P0-1 全局牌堆数量状态：多个 `Game` 实例互相污染（已于 v1.2.7 修复）
 
@@ -346,11 +348,11 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 - **轻量 staging 构造**：`Game` 新增私有 `SnapshotStagingTag` 轻量构造（`Game staging(SnapshotStagingTag{})`），不创建默认 Player、不调用 `initDeck` 构建/洗牌，消除每次加载快照的冗余洗牌；事务性（staging → `validateInvariants` → 整体提交）不变。
 - **测试**：`tests/selftest_common.h` 新增 `snapshotReplaceField/RemoveField/AppendField/SetVersion` 键值行辅助；`--verify` 新增 `SGS_SNAPSHOT 4` 专项（全字段 round-trip、20 类损坏快照拒绝且目标逐字节不变、版本 1/2/3/99 拒绝、5 模式边界续跑等价），`--verify` 895 → 1000。
 
-### P2-6 代码规模与可扩展性（部分完成：v1.2.11 + v1.2.12）
+### P2-6 代码规模与可扩展性（已完成：v1.2.11 + v1.2.12 + v1.2.13）
 
 - 已完成（v1.2.11，行为零变化）：新增 `DamageContextGuard`（两重载）与 `Game::dealSkillDamage`，收口 `shaStrike`/`duelLoop`/`useDuel`/`useNanman`/`useWanjian`/`useHuogong`/`useLijianSkill`/`useFanjianSkill`/`刚烈`/`闪电` 全部伤害上下文，`src/` 无守卫外手工改写；`game_cards.cpp` 拆出 `game_sha.cpp`（1640 → 857 行 + 789 行）；`tests/selftest.cpp` 拆为 `selftest_common.h` + `selftest.cpp`（417）+ `selftest_rules.cpp`（1196）+ `selftest_rules_faq.cpp`（1319）+ `selftest_identity.cpp`（420），单文件均 < 1500 行；5 模式固定种子（`seed=20261219`）重构前后输出逐字节一致。
-- 已完成（v1.2.12，行为零变化）：`general.h`/`general.cpp` 拆为公共头 `general.h`（203 行：`General`/`StandardGeneral`/27 个工厂声明/`GeneralRegistry`/`GeneralPoolRegistry`）+ `general.cpp`（76 行：基类默认实现/`GeneralNone`/`GeneralRegistry::Holder` 按 0..27 固定顺序调用工厂/`drawFromPool`）+ `general_shu.cpp`（300）+ `general_wu.cpp`（222）+ `general_wei.cpp`（663）+ `general_qun.cpp`（104）；外部无任何具体武将类引用，`GeneralRegistry::count()==28` 与下标 0..27 的名称/势力/体力/标将池完全一致，`--verify` 新增注册顺序锁定断言；5 模式固定种子输出与 v1.2.11 逐字节一致。
-- 仍待处理：`General` 接口仍累积大量 `isX/hasX()` 布尔，新增武将仍需同步 `general.h` 工厂声明、对应势力文件、`ai.cpp`、`game_target.cpp`、`game_play.cpp`（帮助/快捷键）、README、测试多处；大文件余下 `ai.cpp` 1381 行（可按记牌/评分/出牌 AI/武将 AI 拆 `ai_*.cpp`，仅内部重构）、`game_skills.cpp` 1175 行、`game_play.cpp` 1011 行。建议后续 `v1.2.13` 聚焦 AI 逻辑深度进化（多人模式装备估值、无懈/桃酒/明牌记牌深化、身份局内奸控场与阵营协同 + 千局胜率回归），再按需拆 `ai.cpp`。
+- 已完成（v1.2.12，行为零变化）：`general.h`/`general.cpp` 拆为公共头 `general.h`（203 行）+ `general.cpp`（76 行）+ `general_shu.cpp`（300）+ `general_wu.cpp`（222）+ `general_wei.cpp`（663）+ `general_qun.cpp`（104）；外部无任何具体武将类引用，`GeneralRegistry::count()==28` 与下标 0..27 完全锁定；5 模式固定种子输出与 v1.2.11 逐字节一致。
+- 已完成（v1.2.13，P2-6 收口）：`src/ai.cpp` 拆分为 `src/ai.cpp`（856 行：牌池/概率估计、无懈极性决策、酒杀连招、拆牵/明牌火攻/威胁/群体锦囊评估）与 `src/ai_play.cpp`（880 行：决斗/苦肉/制衡/奇袭与 `aiPlayPhase` 出牌阶段主循环），单文件均 < 900 行；新增 `tests/selftest_ai.cpp`（`runVerifyAi`，+66 checks）。余下 `game_skills.cpp`（1175 行）、`game_play.cpp`（1011 行）处于合理规模；后续按需整理。
 
 ### P2-7 规则边界场景待补（已于 v1.2.9 完成）
 
@@ -380,8 +382,8 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 | Step 4（已完成，v1.2.9） | 官方 FAQ 规则边界修复与回归矩阵（第 8 节 P2-7 清单） | `game.h`、`game_cards.cpp`、`game_skills.cpp`、`game_turn.cpp`、`game_play.cpp`、`ai.cpp`、`player.cpp`、`mode.cpp`、`tests/selftest.cpp` | `--verify` 863 项（+331）、`smoke_test` 212 项、CTest 4/4、全模式 `ai`/`script` fuzz 各 1250 局全过 |
 | Step 5（已完成，v1.2.11） | 架构第一弹：`DamageContextGuard`/`dealSkillDamage` 伤害上下文收口；拆分 `src/game_sha.cpp` 与 `tests/selftest_common.h`+`selftest_rules*.cpp`/`selftest_identity.cpp`；`scripts/check_version.py` + CI `version_check` | `game.h`、`game_core.cpp`、`game_sha.cpp`、`game_cards.cpp`、`game_skills.cpp`、`game_turn.cpp`、`general.cpp`、`tests/*`、`scripts/check_version.py`、`.github/workflows/ci.yml`、`Makefile`、`CMakeLists.txt` | 5 模式固定种子（`seed=20261219`）重构前后输出逐字节一致；`--verify` 895 项（+32）、`smoke_test` 212、CTest 4/4、`check_version --check-self` 13 例、fuzz 各 1250 局全过 |
 | Step 6（已完成，v1.2.12） | 架构第二弹：快照键值结构化 `SGS_SNAPSHOT 4` + 轻量 `SnapshotStagingTag` 构造 + 28 武将按势力拆分（`general_{shu,wu,wei,qun}.cpp`） | `game.h`、`game_core.cpp`、`snapshot.cpp`、`general.h`、`general.cpp`、`general_shu/wu/wei/qun.cpp`、`tests/selftest*.cpp/.h` | 行为零变化（5 模式 `seed=20261219` 输出 SHA-256 5/5 与 v1.2.11 一致）；`--verify` 1000 项（+105）、`smoke_test` 212、CTest 4/4、fuzz 各 1250 局、objdump 零 MinGW DLL 全过 |
-| Step 7（下一步，v1.2.13） | AI 逻辑深度进化：多人模式方天等装备估值修复、无懈/桃酒/明牌记牌深化、身份局内奸控场与阵营协同 + 千局胜率回归 | `ai.h/ai.cpp`、`game_target.cpp`、`game_skills.cpp`、`general_*.cpp`、`tests/*` | 既有输出/不变量与规则回归全绿；新增 AI 场景断言与千局统计回归 |
-| Step 8 | README 历史章节清理、CI action 升级与 `ai.cpp` 拆分 | `README.md`、`.github/workflows/ci.yml`、`ai*.cpp` | 行为零变化；文档与代码逐项一致 |
+| Step 7（已完成，v1.2.13） | AI 逻辑深度进化（方天多人估值、装备技能联动、酒杀、无懈极性重构、明牌火攻、内奸三阶段控场）+ `src/ai_play.cpp` 拆分 + 800 局跨模式基准 | `ai.h/ai.cpp/ai_play.cpp`、`game.h`、`game_core.cpp`、`game_cards.cpp`、`game_target.cpp`、`tests/selftest_ai.cpp` | `--verify` 1066 项（+66）、`smoke_test` 212、CTest 4/4、250×5 `ai`/`script` fuzz、800 局跨模式基准、objdump 零 MinGW DLL 全过 |
+| Step 8（下一步） | README 历史章节清理与 CI action 升级（Node 24） | `README.md`、`.github/workflows/ci.yml` | 行为零变化；文档与代码逐项一致 |
 
 **每次完成一个阶段**：按第 11 节流程 `VERSION` 递增（语义化：功能新增升 MINOR，修复/重构/文档升 PATCH）→ README 更新日志顶部写 `### vX.Y.Z（YYYY-MM-DD）` → 中文 Conventional Commits 提交 → 推送 `main` → 等待 CI/Release 成功 → 在本机 `.workbuddy/memory/YYYY-MM-DD.md` 追加工作日志。
 
@@ -431,9 +433,9 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 ## 12. 交接自检清单（接手后 30 分钟内）
 
 - [ ] 读本文 + `CONTRIBUTING.md` + `README.md` 的更新日志/工程约定/官方规则核对记录。
-- [ ] 在项目根目录运行 `mingw32-make test`（或 CMake/CTest），确认 smoke 212 / verify 1000 / fuzz 小规模通过；确认 `git status` 干净、分支 `main` 与 `origin/main` 同步。
-- [ ] 用 `python3 scripts/release_notes.py 1.2.12` 与 `python3 scripts/check_version.py`（含 `--check-self`）验证版本说明与更新日志一致；看 `gh release list` 最近 Release 与三平台产物。
-- [ ] 第 8 节 P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）、P2-7（`v1.2.9`）、Windows MinGW 静态链接热修（`v1.2.10`）、架构第一弹（`v1.2.11`）与架构第二弹（`v1.2.12`：`SGS_SNAPSHOT 4` + 轻量 staging 构造 + 28 武将按势力拆分）已完成；接下来按路线推进 Step 7（`v1.2.13`：AI 逻辑深度进化 + 千局胜率回归）与 README 历史章节清理。
+- [ ] 在项目根目录运行 `mingw32-make test`（或 CMake/CTest），确认 smoke 212 / verify 1066 / fuzz 小规模通过；确认 `git status` 干净、分支 `main` 与 `origin/main` 同步。
+- [ ] 用 `python3 scripts/release_notes.py 1.2.13` 与 `python3 scripts/check_version.py`（含 `--check-self`）验证版本说明与更新日志一致；看 `gh release list` 最近 Release 与三平台产物。
+- [ ] 第 8 节 P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）、P2-7（`v1.2.9`）、Windows MinGW 静态链接热修（`v1.2.10`）、架构第一弹（`v1.2.11`）、架构第二弹（`v1.2.12`）与 AI 逻辑深度进化 + `ai_play.cpp` 拆分（`v1.2.13`）已完成；接下来按路线推进 Step 8（README 历史章节清理与 CI action 升级）。
 - [ ] 若继续改代码：先建任务列表，按第 11 节先改 `VERSION` + README 更新日志，再提交、推送、观察 CI Release。
 - [ ] 每次完成后把摘要追加到 `.workbuddy/memory/YYYY-MM-DD.md`（工作区记忆，不提交）。
 
@@ -449,7 +451,7 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 - 伤害上下文：`DamageContextGuard`（`game.h/game_core.cpp`，两重载）、`Game::dealSkillDamage`（`game_core.cpp`）、`Player::takeDamage`（`player.cpp`）；旧 `DamageSourceGuard` 保留；`src/` 中不再有守卫外的手工 `hasDamageCard/currentDamageCard` 改写；【杀】链路在 `src/game_sha.cpp`。
 - 武将注册/池：`src/general.h` 工厂声明 `createGeneralXxx()`、`GeneralRegistry`/`GeneralPoolRegistry`；`src/general.cpp` `GeneralRegistry::Holder::Holder()`（按 0..27 固定顺序调用工厂）、`GeneralNone`、`GeneralPoolRegistry::drawFromPool`；各武将实现位于 `src/general_{shu,wu,wei,qun}.cpp`（如 `GeneralZhouYu` 在 `general_wu.cpp`）。
 - 模式：`src/mode.h` `ModeRegistry::Holder()`、`ModeIdentity`；`src/mode.cpp` 身份胜负。
-- 自检入口：`tests/selftest.cpp` `runVerify()`/`runFuzz()`/`main()` CLI；`tests/selftest_rules.cpp` `runVerifyRules()`；`tests/selftest_rules_faq.cpp` `runVerifyFaqRules()`；`tests/selftest_identity.cpp` `runVerifyIdentity()`；公共夹具 `tests/selftest_common.h`。
+- 自检入口：`tests/selftest.cpp` `runVerify()`/`runFuzz()`/`main()` CLI；`tests/selftest_rules.cpp` `runVerifyRules()`；`tests/selftest_rules_faq.cpp` `runVerifyFaqRules()`；`tests/selftest_identity.cpp` `runVerifyIdentity()`；`tests/selftest_ai.cpp` `runVerifyAi()`；公共夹具 `tests/selftest_common.h`。
 - 发布：`scripts/release_notes.py`、`scripts/check_version.py`、`.github/workflows/ci.yml`、`VERSION`、`README.md` 更新日志。
 - 本机已知备忘：`mingw32-make`（无 `make`）、`g++ 16.2`、CMake/Ninja/ctest、`gh` 已登录、工作区路径含空格与括号；Windows 控制台 UTF-8 65001。
 

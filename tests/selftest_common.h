@@ -682,7 +682,8 @@ inline void setupIdentity8(Game& g) {
     g.omniscientAI = true;
 }
 
-// 规则子套件入口（分别定义于 tests/selftest_rules.cpp / selftest_rules_faq.cpp / selftest_identity.cpp）
+// 规则子套件入口（分别定义于 tests/selftest_rules.cpp / selftest_rules_faq.cpp / selftest_identity.cpp / selftest_ai.cpp）
 void runVerifyRules(VerifyResult& vr);
 void runVerifyFaqRules(VerifyResult& vr);
 void runVerifyIdentity(VerifyResult& vr);
+void runVerifyAi(VerifyResult& vr);

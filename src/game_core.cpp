@@ -124,23 +124,48 @@ if (exposedLoyal) return 100;  // 已表忠 → 敌方
 return 0;                     // 未明：可攻击但次于主公
 }
 if (me == ID_RENEGADE) {
-// 内奸：先让主公方与反贼互相消耗，最后单挑主公
+// 内奸精细控场（严格公开信息：存活人数、主公血量、阵亡角色公开揭示的身份、lordStance 公开立场）：
+// 1) 场上仍有第三方时保主公（主公危急时同样保主，防反贼提前杀主令内奸直接落败）；仅剩主公与自己时全力单挑主公；
+// 2) 优先压制已跳反者（lordStance <= -10）中威胁最高的目标（目标评分另计 enemyThreat/残血）；
+// 3) 反贼已大部阵亡、主公方明显占优时，转而压制已表忠者与其他非主公角色，避免主公方稳保主公。
 bool lordAlive = false;
 int aliveOthers = 0, exposedRebels = 0, exposedLoyals = 0;
+int exposedRebelHp = 0, exposedLoyalHp = 0;
+int deadRebels = 0, deadLoyals = 0;
+Player* lord = NULL;
 for (size_t i = 0; i < seatOrder.size(); ++i) {
 Player* q = seatOrder[i];
-if (q == NULL || q->isDead || q == self) continue;
-++aliveOthers;
-if (q->isLord || q == lordPlayer) { lordAlive = true; continue; }
-if (q->lordStance <= -10) ++exposedRebels;
-else if (q->lordStance >= 10) ++exposedLoyals;
+if (q == NULL || q == self) continue;
+if (q->isDead) {
+if (q->identity == ID_REBEL) ++deadRebels;        // 阵亡后身份公开揭示
+else if (q->identity == ID_LOYALIST) ++deadLoyals;
+continue;
 }
+++aliveOthers;
+if (q->isLord || q == lordPlayer) { lordAlive = true; lord = q; continue; }
+if (q->lordStance <= -10) { ++exposedRebels; exposedRebelHp += q->hp; }
+else if (q->lordStance >= 10) { ++exposedLoyals; exposedLoyalHp += q->hp; }
+}
+int lordHp = (lord != NULL) ? lord->hp : 0;
+bool rebelsWiped = (deadRebels >= 2 && deadRebels > deadLoyals)
+|| (exposedRebels == 0 && deadRebels >= 1 && exposedLoyals >= 1);
+bool lordSideDominant = rebelsWiped
+|| (exposedRebels == 0 && (exposedLoyals >= 2 || (exposedLoyals >= 1 && lordHp + exposedLoyalHp >= 6)));
 if (otherLord) {
 if (!lordAlive) return 100;
-return (aliveOthers >= 2) ? -100 : 100; // 场上还有第三方时保主公，仅剩主公与自己时反攻
+if (aliveOthers >= 2) return -100; // 尚有第三方：保主（主公濒死时由救援逻辑出桃相救）
+return 100;                        // 仅剩主公与内奸：全力集火主公，不再保主
 }
-if (exposedRebel) return 100;               // 压制已跳反者，避免反贼获胜
-if (exposedLoyal) return (exposedRebels > exposedLoyals) ? 20 : 100; // 反贼势大时暂缓打忠臣，否则削弱主公方
+if (exposedRebel) return 100;        // 压制已跳反者，避免反贼提前获胜
+if (exposedLoyal) {
+if (lordSideDominant) return 100;  // 主公方占优：压制已表忠者，防止其稳保主公
+bool rebelsStrong = (exposedRebels > exposedLoyals)
+|| (exposedRebels >= 1 && exposedRebelHp > exposedLoyalHp + (lordHp <= 2 ? 0 : 2))
+|| (lordHp <= 2 && exposedRebels >= 1 && exposedRebels >= exposedLoyals);
+return rebelsStrong ? 20 : 100;    // 反贼势大时暂缓打忠臣，留待两败俱伤
+}
+// 身份未明者：主公方占优时略提高压制意愿；否则保持 0（可攻击但不给关键牌）
+if (lordSideDominant && lordHp > 0) return 20;
 return 0;
 }
 return sameTeam(self, other) ? -100 : 100;

@@ -3,11 +3,39 @@
 军争篇官方真牌堆（1v1 153 张不含坐骑 / 多人模式 160 张含官方 7 张坐骑）、**28 名武将**（27 名具名武将进入「标将池」：五虎上将 + 标准版补齐 + 袁术，开局随机抽 5 名供玩家五选一）、
 **1v1 单挑 / 无限火力 / 2v2 团队战 / 5 人、8 人身份局**、距离系统与座位位置显示、C++17 多文件工程。
 
-当前版本：**v1.2.12**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
+当前版本：**v1.2.13**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
 
 ## 更新日志
 
 > 约定：每次更新必须递增根目录 `VERSION`，并在本节顶部按版本号记录变更（详见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 第 4 节）。
+
+### v1.2.13（2026-12-19）
+
+**改进：AI 逻辑深度进化（装备联动 / 酒杀 / 无懈 / 明牌记忆 / 身份局内奸控场）+ `src/ai.cpp` 拆分 + 800 局跨模式自对弈基准**
+
+- **装备与技能联动动态估值（`src/ai.h` / `src/ai_play.cpp` / `src/game_target.cpp`）**：
+  - 修复【方天画戟】多人模式估值：`weaponScoreForAI` 扩展 `int multiEnemyCount = 1` 默认参数，1v1 维持偏低分，多人模式（存活敌对目标 ≥ 2）显著提升评分，手牌较少接近最后手牌【杀】及持【酒】/属性【杀】时进一步加权；`aiKeepValue` 同步保护多人模式【方天画戟】；
+  - 新增四项装备替换与技能联动：残血装备【白银狮子】换装回 1 血按血量分档大幅加权；孙尚香【枭姬】顶替同槽武器/防具/坐骑刷牌（保护残血关键防具与多杀连弩）；陆逊【连营】最后一张手牌为装备时清手摸牌加权（且不受古锭刀空手顾忌误拦）；【诸葛连弩】手有 ≥2 张可用【杀】（含转化杀）且能命中目标时防普通武器误顶；修正同类坐骑替换阈值避免无收益互换。
+- **【酒】与斩杀线决策深化（`src/ai.cpp` `Game::aiTryJiuSha`）**：
+  - 先确认存在真实有效【杀】（综合距离、仁王盾、藤甲、空城、丈八双牌花色合成与武圣/龙胆转化）才主动喝酒，杜绝空喝；
+  - 面对装备【白银狮子】且无【青釭剑】的目标（伤害含传导基值被锁定为 1）不浪费【酒】；
+  - 结合明牌【闪】（无贯石斧/无双/烈弓/铁骑破闪时降低盲喝冲动）、残血斩杀线/空手目标、【方天画戟】多目标酒杀与【铁索连环】属性酒杀传导综合决定。
+- **【无懈可击】极性重构与智能化留牌反制（`src/ai.cpp` `Game::aiShouldUseWuxie`）**：
+  - 严格基于公开信念与“希望锦囊生效/抵消”的布尔极性重构决策，修复自己判定阶段【乐不思蜀】/【兵粮寸断】因 `self == currentTurnPlayer` 被跳过与友方反无懈链误互相抵消的隐患，避免误抵消友方解控【过河拆桥】及无视【藤甲】免疫 AOE；
+  - 判定区挂【乐】/【兵】且仅剩最后 1 张【无懈可击】时，面对普通非关键顺手/过河、非致命 AOE/决斗/火攻、借刀、无中生有等优先留牌自保；己方濒死 AOE 或致命决斗/火攻积极无懈救命；敌方中【乐】/【兵】绝不帮无懈且在其自保时允许反无懈压制。
+- **明牌记忆 `knownOppHand` 深化与身份局控场协同（`src/ai.cpp` / `src/game_target.cpp` / `src/game_core.cpp`）**：
+  - 新增 `Game::aiHuogongKnownSuit`：通过明牌确知目标花色且自己有同花色可弃牌时火攻视为 100% 必中（配合【藤甲】/横置最高优先），单花色无明牌非斩杀时减少盲目空放；【杀】/【决斗】/【顺手】/【拆桥】与手牌期望价值综合明牌【闪】/【杀】/【桃】/【无懈】；
+  - 身份局内奸精细控场（严格公开信息：存活人数、主公血量、阵亡揭示身份、`lordStance` 跳反/表忠人数与血量）：≥3 人存活且反贼势大/主公危急时压制高威胁跳反并出桃保主；反贼大部阵亡主忠占优时转压表忠者；主公 vs 内奸 1v1 残局全力集火主公并不再保主；同敌意层级优先收割残血。
+- **拆分 `src/ai.cpp`（P2-6 收口）**：按职责拆分为 `src/ai.cpp`（856 行：牌池/概率估计、无懈、酒杀、拆牵估值、火攻/威胁/群体锦囊评估）与 `src/ai_play.cpp`（880 行：决斗/苦肉/制衡/奇袭与 `aiPlayPhase` 出牌阶段主循环），单文件均 < 900 行。
+
+**测试与基准**
+- 新增 `tests/selftest_ai.cpp`（`runVerifyAi`，接入 `Makefile`、`CMakeLists.txt`、`selftest_common.h`、`selftest.cpp`），`--verify` 新增 66 项（1000 → **1066**）：覆盖方天多人 vs 1v1 估值、白银狮子换装回血、孙尚香枭姬换装与残血护甲、陆逊连营装备、诸葛连弩多杀保护、酒防白银狮子/仁王盾黑杀/明牌闪与残血酒杀斩杀、无懈留牌防自身乐+判定阶段自保+濒死 AOE 救友方+敌方中乐不帮无懈与反无懈、明牌火攻必中 vs 单花色盲放停手、身份局内奸三阶段控场与 5/8 人身份局日志零泄密复检。
+- **800 局跨模式自对弈基准**（固定种子 `20261213`，零卡死、零崩溃、零平局）：
+  - 1v1 单挑（200 局）：先手 54.0%（108）/ 后手 46.0%（92），平均 7.92 回合；
+  - 2v2 团队战（200 局）：蓝队 59.5%（119）/ 红队 40.5%（81），平均 9.08 回合；
+  - 身份局·5 人（200 局）：主忠 49.0%（98）/ 反贼 22.5%（45）/ 内奸 28.5%（57），平均 14.59 回合；
+  - 身份局·8 人（200 局）：主忠 28.5%（57）/ 反贼 65.5%（131）/ 内奸 6.0%（12），平均 8.73 回合。
+- 全量门禁：`-Wall -Wextra -Wshadow` 零警告；`smoke_test` 212 项、`sgs_selftest --verify` 1066 项；CMake + Ninja Release `ctest` 4/4；`objdump -p` 确认 3 个 exe 仍为 0 个 MinGW 运行时 DLL；全模式 `ai`/`script` fuzz 各 1250 局（250×5，seed `20261225`）全过；`check_version.py` 与 `release_notes.py 1.2.13` 通过。
 
 ### v1.2.12（2026-12-19）
 
@@ -177,7 +205,7 @@
 | `src/general_wei.cpp` | 魏势力 7 名武将（甄姬/郭嘉/曹操/张辽/夏侯惇/司马懿/许褚）的类定义、技能实现与工厂函数（下标 9,10,11,12,15,17,18） |
 | `src/general_qun.cpp` | 群势力 4 名武将（吕布/袁术/华佗/貂蝉）的类定义、技能实现与工厂函数（下标 14,20,25,26） |
 | `src/mode.h` / `mode.cpp` | 模式接口与「1v1 单挑 / 无限火力 / 2v2 团队战 / 5 人、8 人身份局」；`ModeRegistry` 用 `unique_ptr` 持有，胜负判定按队伍或身份阵营 |
-| `src/ai.h` / `ai.cpp` | AI 记牌器（多人版未知牌池 `buildUnknownPoolAll`）、概率估算与超几何分布、目标评分、各武将 AI、装备/坐骑价值评分、出牌阶段主循环 `aiPlayPhase`、`IgnoreArmorGuard` RAII 守卫 |
+| `src/ai.h` / `ai.cpp` / `ai_play.cpp` | AI 策略层（v1.2.13 拆分）：`ai.h`（未知牌池 `buildUnknownPoolAll`、超几何概率、装备/坐骑/保留/拆牵估值、`IgnoreArmorGuard`）、`ai.cpp`（856 行：无懈极性决策、酒杀连招、拆牵/明牌火攻/威胁/群体锦囊评估）、`ai_play.cpp`（880 行：决斗/苦肉/制衡/奇袭与 `aiPlayPhase` 出牌阶段主循环） |
 | `src/game.h` | `Game` 规则内核接口（`Game(seed)` 可复现构造、`Rng rng`、`randomInt`、`validateInvariants`、`InvariantViolation`）、`DamageSourceGuard` / `DamageContextGuard`（伤害来源与伤害牌 RAII 上下文）、`dealSkillDamage` 统一技能/环境伤害入口、私有 `SnapshotStagingTag` 轻量 staging 构造声明、`GameMode` 钩子接口与座次/目标/结算相关声明 |
 | `src/game_core.cpp` | 规则内核·核心：确定性构造/析构（含 `SnapshotStagingTag` 轻量构造：不建默认 Player、不洗牌牌堆）、座位与队伍、距离与攻击范围、牌堆（实体牌 `uid` 分配）、判定翻牌（含【鬼才】【天妒】）、选将/选模式、开局、主循环与结算面板、状态不变量自检 `validateInvariants`、`DamageContextGuard`/`DamageSourceGuard` 与 `dealSkillDamage` 实现 |
 | `src/game_target.cpp` | 规则内核·目标与 AI 辅助：`resolveWuxie`、`legalTargets`、目标选择（玩家/AI）、2v2 群体锦囊期望评估、威胁评估、`aiKeepValue`、对手技能判定标识 |
@@ -191,12 +219,13 @@
 | `src/main.cpp` | 主菜单：开始对局 / 静默模拟 / 退出 |
 | `tests/smoke_test.cpp` | 冒烟回归测试（牌堆守恒、实体牌 uid、明牌记忆、同归于尽平局、国色实体牌还原、反馈拿白银狮子回血、边界防护、不变量自检等） |
 | `tests/selftest_common.h` | `sgs_selftest` 公共夹具头（约 688 行）：`InputAction`/`ScriptedInput`/`ReplayInput`/`ScopedConsoleInput`、`VerifyResult`、`runGameWithInput`/`runGameCaptured`、快照探针与 `SGS_SNAPSHOT 4` 键值行损坏构造辅助（`snapshotReplaceField/RemoveField/AppendField/SetVersion`、`corruptSnapshot*`）、`takeCardMatching`/`findGeneral`/谓词、`setupIdentity5/8`、`shrinkActions` 等（均为 `inline`） |
-| `tests/selftest.cpp` | 自检可执行 `sgs_selftest` 主入口（约 589 行）：CLI、RNG、不变量故障注入、**回合边界快照→恢复→续跑的变形测试与事务回归**、`SGS_SNAPSHOT 4` 键值快照专项（全字段 round-trip / 严格校验 / 版本拒绝）、输入录制回放与 ddmin 缩小、fuzz、失败材料落盘与复现命令，并调用三个规则子套件 |
+| `tests/selftest.cpp` | 自检可执行 `sgs_selftest` 主入口（约 589 行）：CLI、RNG、不变量故障注入、**回合边界快照→恢复→续跑的变形测试与事务回归**、`SGS_SNAPSHOT 4` 键值快照专项（全字段 round-trip / 严格校验 / 版本拒绝）、输入录制回放与 ddmin 缩小、fuzz、失败材料落盘与复现命令，并调用四个子套件 |
 | `tests/selftest_rules.cpp` | 规则场景矩阵（一，约 1240 行）：基础规则/武将/方天画戟/周瑜/v1.2.8 公开信息视角/v1.2.11 伤害上下文守卫与 `dealSkillDamage`/v1.2.12 `GeneralRegistry` 0..27 顺序锁定 |
 | `tests/selftest_rules_faq.cpp` | 规则场景矩阵（二）：v1.2.9 官方 FAQ 扩展（杀链路、武器/防具/技能组合矩阵、周瑜全边界与拼点） |
 | `tests/selftest_identity.cpp` | 身份局场景矩阵：5/8 人身份分配、胜负口径、群体锦囊、主公技/伪帝、主公阵亡中止与终局全口径 |
+| `tests/selftest_ai.cpp` | AI 策略专项套件（v1.2.13 新增）：方天多人估值、白银狮子/枭姬/连营/连弩换装联动、酒杀不浪费与斩杀线、无懈留牌自保与濒死救友、明牌火攻必中、身份局内奸三阶段控场与日志零泄密复检 |
 | `CMakeLists.txt` / `Makefile` / `.gitignore` | CMake 与 Makefile 构建脚本（UTF-8 源码、依赖跟踪、`test`/`fuzz`/`selftest`/`clean` 目标、可选 ASan/UBSan）与忽略规则 |
-| `VERSION` / `scripts/release_notes.py` / `scripts/check_version.py` | 当前版本号（`1.2.12`）、发布说明生成脚本（从 README 更新日志提取对应版本）与版本门禁校验脚本（检查 `VERSION` 语义化格式、更新日志顶部版本一致、正文非空；CI `version_check` job 运行） |
+| `VERSION` / `scripts/release_notes.py` / `scripts/check_version.py` | 当前版本号（`1.2.13`）、发布说明生成脚本（从 README 更新日志提取对应版本）与版本门禁校验脚本（检查 `VERSION` 语义化格式、更新日志顶部版本一致、正文非空；CI `version_check` job 运行） |
 | `HANDOFF.md` | AI 交接文档：现状、架构入口、命令、不变量、已知问题（P0/P1/P2）、下一步路线与扩展配方 |
 | `.github/workflows/ci.yml` | GitHub Actions：`version_check` 版本门禁、Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW 多平台构建与测试；Linux+Windows+版本门禁通过即发布三平台 Release，macOS 成功后由 `attach-macos` 补传 |
 
@@ -231,7 +260,7 @@ ctest --test-dir build --output-on-failure
 ./sgs_selftest --replay <gameSeed> --mode duel|barrage|team|identity5|identity8 --policy ai|script --out failures
 ```
 
-`--verify` 当前共 **1000 项检查**（含五种模式快照变形测试、P0-1/P0-2 实例隔离与快照事务回归、身份局/方天画戟/周瑜技能/官方 FAQ 规则边界矩阵、v1.2.8 反间非透视/身份局公开信念/日志脱敏/快照场景、v1.2.9 方天流离/酒增伤/武器防具组合/周瑜与拼点/5&8 人多人结算与主公技/终局口径回归、v1.2.11 `DamageContextGuard` 嵌套恢复与 `dealSkillDamage` 不误触发【奸雄】回归、v1.2.12 `SGS_SNAPSHOT 4` 键值快照全字段 round-trip/严格键值校验/版本拒绝与 `GeneralRegistry` 0..27 顺序锁定、输入录制回放与 delta-debug 合成测试）。自检源码按职责拆分为 `tests/selftest.cpp`（核心/CLI）、`tests/selftest_rules.cpp`、`tests/selftest_rules_faq.cpp`、`tests/selftest_identity.cpp` 与公共头 `tests/selftest_common.h`。
+`--verify` 当前共 **1066 项检查**（含五种模式快照变形测试、P0-1/P0-2 实例隔离与快照事务回归、身份局/方天画戟/周瑜技能/官方 FAQ 规则边界矩阵、v1.2.8 反间非透视/身份局公开信念/日志脱敏/快照场景、v1.2.9 方天流离/酒增伤/武器防具组合/周瑜与拼点/5&8 人多人结算与主公技/终局口径回归、v1.2.11 `DamageContextGuard` 嵌套恢复与 `dealSkillDamage` 不误触发【奸雄】回归、v1.2.12 `SGS_SNAPSHOT 4` 键值快照全字段 round-trip/严格键值校验/版本拒绝与 `GeneralRegistry` 0..27 顺序锁定、v1.2.13 AI 装备联动/酒杀/无懈/明牌火攻/内奸控场与日志零泄密专项、输入录制回放与 delta-debug 合成测试）。自检源码按职责拆分为 `tests/selftest.cpp`（核心/CLI）、`tests/selftest_rules.cpp`、`tests/selftest_rules_faq.cpp`、`tests/selftest_identity.cpp`、`tests/selftest_ai.cpp` 与公共头 `tests/selftest_common.h`。
 
 - **确定性**：每局使用 `Game(seed)` 自有 `Rng`（xoshiro256** + 拒绝采样 + 自实现洗牌），洗牌/选将/判定/随机选牌全部可复现。
 - **不变量与快速失败**：`Game::validateInvariants()` 在发牌后、每回合结束与终局执行；失败抛 `InvariantViolation`（普通游戏未捕获即快速失败，自检捕获后落盘）。检查项：牌数守恒（按实体牌型）、`uid` 唯一、手牌账本守恒 `totalDrawn+gainedCount-totalUsed==handCards.size()`、`leftByType` 汇总一致、体力范围、座位/队伍/主公、明牌记忆无重复/无过期。
