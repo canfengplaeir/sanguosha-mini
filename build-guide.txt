@@ -55,10 +55,11 @@
 三、命令行编译（MinGW-w64 / TDM-GCC）
 ------------------------------------------------------------
 在工程根目录执行：
-  g++ -std=c++17 -Wall -Wextra -Wshadow -O2 -o sgs.exe src\*.cpp
+  g++ -std=c++17 -Wall -Wextra -Wshadow -O2 -static -o sgs.exe src\*.cpp
 或直接：
   make（或 Windows 下的 mingw32-make；Makefile 含头文件依赖跟踪、test/fuzz/selftest 目标）
   或 CMake：cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build && ctest --test-dir build --output-on-failure
+说明：Windows MinGW 下 Makefile（`SGS_STATIC ?= 1`）与 CMake（`SGS_MINGW_STATIC=ON`）默认静态链接 MinGW 运行时库（`-static`），产出的 `sgs.exe` / `smoke_test.exe` / `sgs_selftest.exe` 均为独立单文件可执行程序，分发到未安装 MSYS2/MinGW 的电脑时无需额外拷贝 `libgcc_s_seh-1.dll` / `libstdc++-6.dll` / `libwinpthread-1.dll`，也不再受本机 PATH 中旧版 `libstdc++-6.dll` 影响（如需关闭可传 `SGS_STATIC=0` 或 `-DSGS_MINGW_STATIC=OFF`）。
 
 四、Dev-C++ 使用步骤
 ------------------------------------------------------------
@@ -117,3 +118,5 @@
 - v1.2.8：AI 公开信息视角——反间目标 aiPickFanjianSuit 改为只读公开信息（明牌记忆 + 未知牌池花色分布 + 公开手牌张数，不再读周瑜真实手牌）；身份局新增 Player::lordStance 站边信念（公开行为经 recordPublicAction 更新）与 Game::aiHostility/aiIsAlly/aiIsFoe，AI 目标/群体锦囊/救援/无懈/技能决策全部按公开信念判断（omniscientAI 开关可切回全知，非身份局输出逐字节不变）；身份局 AI 日志脱敏（结算前不含身份/阵营判断词）；SGS_SNAPSHOT 升至 3（g 行新增 omniscientAI，pflags 末尾新增 lordStance，校验范围与标志，拒绝旧版本）；selftest --verify 扩展到 532 项，smoke 212。
 
 - v1.2.9：官方 FAQ 规则边界修复与回归矩阵——方天画戟多目标传入 shaTargets 阻止大乔流离重复目标并重算弃武器/进攻马(-1马)后攻击范围；青龙偃月刀追击兼容武圣/龙胆转化并过滤仁王盾/藤甲且不继承酒；寒冰剑按 FAQ 仅弃手牌/装备（不含判定区）且防止伤害不触发受伤技能；贯石斧 AI 弃双装备防孙尚香枭姬下标偏移；AI 周瑜对玩家目标发动反间弹出花色菜单；身份局主公在南蛮/万箭/方天/铁索传导/判定闪电传导阵亡时立即中止后续结算，修复全员阵亡平局 ModeIdentity::isGameOver 误返 false；selftest --verify 扩展到 863 项（+331），smoke 212，CTest 4/4，全模式 ai/script fuzz 各 1250 局全过。
+
+- v1.2.10：Windows MinGW 默认静态链接运行时库热修——CMakeLists.txt 新增 SGS_MINGW_STATIC（默认 ON，仅 MINGW 时加 -static）与 Makefile Windows 下 SGS_STATIC ?= 1 默认加 -static，修复未安装 MSYS2/MinGW 的 Windows 电脑运行 sgs.exe 报错缺失 libgcc_s_seh-1.dll / libstdc++-6.dll / libwinpthread-1.dll 且不再受本机 PATH 旧版 libstdc++-6.dll 影响；CI windows-mingw job 新增 objdump -p 依赖门禁断言零 MinGW DLL；零警告编译通过，smoke 212 / selftest --verify 863 / CTest 4/4，并在纯净 PATH=C:\Windows\System32 下实测三 exe 均可独立运行。

@@ -101,6 +101,19 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Verify no MinGW runtime DLL dependencies
+        run: |
+          set -euo pipefail
+          for exe in build/sgs.exe build/sgs_selftest.exe build/smoke_test.exe; do
+            echo "=== DLL dependencies of ${exe} ==="
+            test -f "${exe}"
+            deps="$(objdump -p "${exe}" | grep -i 'DLL Name:')"
+            echo "${deps}"
+            if grep -Eiq 'libgcc|libstdc\+\+|libwinpthread' <<< "${deps}"; then
+              echo "::error::${exe} dynamically links MinGW runtime DLL(s); must be statically linked!"
+              exit 1
+            fi
+          done
       - name: Package (Windows x64)
         run: |
           mkdir -p dist/stage

@@ -10,6 +10,13 @@ CXX      ?= g++
 CXXFLAGS ?= -std=c++17 -Wall -Wextra -Wshadow -O2
 LDFLAGS  ?=
 
+ifeq ($(OS),Windows_NT)
+SGS_STATIC ?= 1
+ifeq ($(SGS_STATIC),1)
+STATIC_LDFLAGS := -static
+endif
+endif
+
 SRC        := $(wildcard src/*.cpp)
 OBJ        := $(patsubst src/%.cpp,build/%.o,$(SRC))
 TEST_SRC   := tests/smoke_test.cpp
@@ -24,7 +31,7 @@ SELFTEST_BIN := sgs_selftest
 all: $(TARGET)
 
 $(TARGET): $(OBJ)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(STATIC_LDFLAGS) -o $@ $^
 
 build/%.o: src/%.cpp | build
 	$(CXX) $(CXXFLAGS) -MMD -MP -c -o $@ $<
@@ -33,10 +40,10 @@ build/%.o: tests/%.cpp | build
 	$(CXX) $(CXXFLAGS) -Isrc -MMD -MP -c -o $@ $<
 
 $(TEST_BIN): $(TEST_OBJ) $(CORE_OBJ)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(STATIC_LDFLAGS) -o $@ $^
 
 $(SELFTEST_BIN): $(SELFTEST_OBJ) $(CORE_OBJ)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(STATIC_LDFLAGS) -o $@ $^
 
 build:
 	mkdir -p build

@@ -143,7 +143,7 @@ refactor(game): 拆分 game.cpp 为按职责划分的六个模块
    - 用 `scripts/release_notes.py` 从 README 更新日志提取对应版本说明作为 Release 正文；
    - 打包并上传三平台构建产物到 GitHub Release（Windows x64 zip、Linux x86_64 tar.gz、macOS tar.gz）；
    - 若同名 Release 已存在，则覆盖更新产物与说明（`gh release upload --clobber`）。
-5. **本地自检**：`python3 scripts/release_notes.py 1.2.9` 应能输出对应版本说明（不写 `VERSION` 时重复推送 `main` 只会刷新同一版本产物，不会自动升版）。
+5. **本地自检**：`python3 scripts/release_notes.py 1.2.10` 应能输出对应版本说明（不写 `VERSION` 时重复推送 `main` 只会刷新同一版本产物，不会自动升版）。
 
 ## 5. 分支与 PR 流程
 

@@ -10,6 +10,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(SGS_SANITIZE "Enable ASan/UBSan (GCC/Clang, Linux/macOS)" OFF)
+option(SGS_MINGW_STATIC "Static-link MinGW runtime libraries on Windows" ON)
 
 file(GLOB SGS_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 list(REMOVE_ITEM SGS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
@@ -26,6 +27,10 @@ endif()
 if(SGS_SANITIZE AND NOT MSVC)
     target_compile_options(sgs_core PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer -g)
     target_link_options(sgs_core PUBLIC -fsanitize=address,undefined)
+endif()
+
+if(MINGW AND SGS_MINGW_STATIC)
+    target_link_options(sgs_core PUBLIC -static)
 endif()
 
 add_executable(sgs src/main.cpp)

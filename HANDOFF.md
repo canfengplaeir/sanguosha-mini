@@ -1,6 +1,6 @@
 # 三国杀 · 极简版 —— AI 交接文档
 
-> **交接基线**：2026-12-18 · 版本 `v1.2.9`（以根目录 `VERSION` 为准）
+> **交接基线**：2026-12-19 · 版本 `v1.2.10`（以根目录 `VERSION` 为准）
 > **仓库**：https://github.com/canfengplaeir/sanguosha-mini （public，默认分支 `main`）
 > **面向读者**：接手本项目的 AI / 开发者。请先完整阅读本文，再读 `CONTRIBUTING.md` 与 `README.md` 的「更新日志」「工程约定」「官方规则核对记录」。
 > **文档状态**：本交接文档自包含（工作区 `.workbuddy/memory/` 不随 git 分发，仅作本机辅助记忆）。
@@ -11,7 +11,7 @@
 
 这是一个 **C++17 控制台版《三国杀》极简实现**：已完成官方标准版 25 将 + 袁术 + 五虎补齐（共 28 名注册武将，27 名具名武将进入标将池）、5 种模式（1v1 / 无限火力 / 2v2 / 5 人、8 人身份局）、官方规则 FAQ 口径修正、确定性 RNG、可执行状态不变量、完整状态快照/恢复、以及自带 fuzz / 回放 / 自动缩小的自检程序 `sgs_selftest`。
 
-**当前不做**：联机 / Web 前端 / 新扩展包武将（这是用户明确的边界：先把单机逻辑和地基做扎实；未来若做联机倾向 Web，但当前不涉及）。**下一优先级**：P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）与 P2-7 官方 FAQ 规则边界矩阵（`v1.2.9`）均已完成；接下来推进 `v1.2.10`（P2-6/P2-5 架构重构：统一技能伤害入口 `dealSkillDamage`、大文件渐进拆分与快照可维护性优化）与 P1-4（README 清理与版本门禁）。
+**当前不做**：联机 / Web 前端 / 新扩展包武将（这是用户明确的边界：先把单机逻辑和地基做扎实；未来若做联机倾向 Web，但当前不涉及）。**下一优先级**：P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）、P2-7 官方 FAQ 规则边界矩阵（`v1.2.9`）与 Windows MinGW 静态链接热修（`v1.2.10`）均已完成；接下来按需推进 P2-6/P2-5 架构重构（统一技能伤害入口 `dealSkillDamage`、大文件渐进拆分与快照可维护性优化）与 P1-4（README 清理与版本门禁）。
 
 ---
 
@@ -19,10 +19,10 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 版本 | `VERSION` = `1.2.9`（官方 FAQ 规则边界修复与回归矩阵：方天+流离防重复与弃马范围、青龙转化追击、寒冰剑不含判定区、贯石斧枭姬下标、反间玩家目标菜单、身份局主公阵亡立即终止与全员平局 `isGameOver`；`v1.2.8` 为 AI 公开信息视角；`v1.2.7` 为 P0-1/P0-2 修复） |
-| 最近 Release | https://github.com/canfengplaeir/sanguosha-mini/releases/tag/v1.2.8 （`v1.2.8` CI 全部 6 job 已绿并自动发布；`v1.2.9` 由本次推送触发 CI 自动发布） |
+| 版本 | `VERSION` = `1.2.10`（Windows MinGW 热修：CMake `SGS_MINGW_STATIC=ON` 与 Makefile `SGS_STATIC ?= 1` 默认 `-static` 静态链接运行时库，产出零 MinGW DLL 依赖的独立单文件 exe，CI `windows-mingw` 新增 `objdump -p` 依赖防回归门禁；`v1.2.9` 为官方 FAQ 规则边界修复与回归矩阵；`v1.2.8` 为 AI 公开信息视角；`v1.2.7` 为 P0-1/P0-2 修复） |
+| 最近 Release | https://github.com/canfengplaeir/sanguosha-mini/releases/tag/v1.2.9 （`v1.2.9` CI 全部 job 已绿并自动发布；`v1.2.10` 由本次推送触发 CI 自动发布） |
 | 分支 | `main`（已推送，工作区干净） |
-| 最近已知 CI | `v1.2.8` 发布 run `50297157568` 成功；`v1.2.9` 推送后由 CI 重新验证 Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW 并发布 Release |
+| 最近已知 CI | `v1.2.9` 发布 run `50303119473` 成功；`v1.2.10` 推送后由 CI 重新验证 Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW（含 DLL 依赖门禁）并发布 Release |
 | 自动化测试 | `smoke_test`：**212 项检查**；`sgs_selftest --verify`：**863 项检查**；fuzz 全模式 `ai`/`script` 各 1250 局全过 |
 | 本地工具链 | Windows + MSYS2 MinGW-w64 `g++ 16.2.0`、`mingw32-make`、CMake 4.4.4、Ninja 1.13.2、Git 2.55、GitHub CLI 2.106（`gh auth` 已登录 `canfengplaeir`） |
 | 源码规模 | `src/` 23 个文件、`tests/` 2 个文件，合计约 1.3 万行（见第 4 节） |
@@ -68,6 +68,9 @@ cmake -S . -B build-cmake -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-cmake
 ctest --test-dir build-cmake --output-on-failure     # 4 个测试：smoke_test + verify + 2 个 fuzz
 # Linux/macOS 额外严格档：-DSGS_SANITIZE=ON 开启 ASan+UBSan
+# Windows MinGW 默认静态链接运行时库（Makefile: SGS_STATIC ?= 1；CMake: -DSGS_MINGW_STATIC=ON），
+# 产出的 sgs.exe / smoke_test.exe / sgs_selftest.exe 无需额外拷贝 libgcc/libstdc++/libwinpthread DLL，
+# 也不受本机 PATH 中旧版 libstdc++-6.dll 影响。
 ```
 
 ### 3.2 自检程序 `sgs_selftest`
@@ -133,7 +136,7 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 | `src/simulation.h/.cpp` | AI vs AI 静默模拟，按局派生种子；支持身份局按阵营统计胜场 |
 | `tests/smoke_test.cpp` | 轻量冒烟回归（212 checks）：牌堆 153/160、同归于尽平局、实体牌 uid、明牌记忆、边界防护、不变量自检、反馈白银狮子等；纯 ASCII/UTF-8 单文件 |
 | `tests/selftest.cpp` | `sgs_selftest` 全部实现（约 3750 行）：`ConsoleInput` 伪类 `ScriptedInput/ReplayInput`、`runGameWithInput`、`shrinkActions`（ddmin）、`runVerify()` 863 项检查、`runFuzz()`、失败制品写入、CLI 解析 |
-| `scripts/release_notes.py` | 从 README 更新日志提取 `### v<version>` 章节作为 Release notes；用法 `python3 scripts/release_notes.py 1.2.9` |
+| `scripts/release_notes.py` | 从 README 更新日志提取 `### v<version>` 章节作为 Release notes；用法 `python3 scripts/release_notes.py 1.2.10` |
 | `VERSION` / `README.md` / `CONTRIBUTING.md` / `build-guide.txt` | 版本号、主文档与更新日志、贡献/提交/版本/PR 规范、构建说明 |
 | `.github/workflows/ci.yml` | CI + 自动 Release（第 7 节） |
 | `CMakeLists.txt` / `Makefile` | CMake：`sgs_core` 静态库 + `sgs`/`smoke_test`/`sgs_selftest`；Makefile 等价无 CMake 构建（Windows 用 `mingw32-make`） |
@@ -205,7 +208,7 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 
 ---
 
-## 6. 规则与内容现状（v1.2.9）
+## 6. 规则与内容现状（v1.2.10）
 
 ### 6.1 模式（5 个）
 
@@ -272,7 +275,7 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 | --- | --- |
 | `linux` | matrix `[gcc, clang]`，Ubuntu：CMake `build` + `-DSGS_SANITIZE=ON`（ASan+UBSan）+ ctest；gcc 额外用 `build-release`（无 sanitizer）Release 构建+ctest，并把 `sgs/sgs_selftest/smoke_test` 与 README/build-guide/CONTRIBUTING 复制到 `dist/stage` 打包 `sanguosha-mini-linux-x86_64.tar.gz` 上传 artifact |
 | `macos` | `macos-latest`：CMake Release 构建+ctest，按 `uname -m` 打包 `sanguosha-mini-macos-${ARCH}.tar.gz` 上传 artifact（**runner 可能排队 15 分钟被取消**） |
-| `windows-mingw` | `windows-latest` + msys2 UCRT64（安装 gcc/cmake/ninja/zip）：CMake Ninja Release + ctest，打包 `sanguosha-mini-windows-x64.zip`（exe+文档到归档根，用 staging 目录避免 tar -C 路径问题）上传 artifact |
+| `windows-mingw` | `windows-latest` + msys2 UCRT64（安装 gcc/cmake/ninja/zip）：CMake Ninja Release（默认 `-DSGS_MINGW_STATIC=ON` 静态链接运行时）+ ctest + `objdump -p` 依赖防回归门禁（断言零 `libgcc`/`libstdc++`/`libwinpthread` 依赖），打包 `sanguosha-mini-windows-x64.zip`（exe+文档到归档根）上传 artifact |
 | `release` | **needs `[linux, windows-mingw]`**（不等待 macOS）；条件 `always() && event != pull_request && (ref==main || ref refs/tags/v*) && needs.linux.result==success && needs.windows-mingw.result==success`；`contents: write`；下载全部 artifact；tag 生成规则：tag push 用 `GITHUB_REF_NAME`，否则 `v$(cat VERSION)`；`python3 scripts/release_notes.py <version> README.md` 生成 notes；`gh release create "$TAG" dist/sanguosha-mini-* --title "三国杀·极简版 $TAG" --notes-file`，若 release 已存在则 `gh release upload --clobber` + `gh release edit` 更新标题/notes |
 | `attach-macos` | needs `[macos, release]`；仅当 macos 成功且 release 成功时，下载 `sanguosha-mini-macos` artifact 并 `gh release upload "$TAG" ... --clobber` 补传 macOS 产物（即使 release 先发布，macos 后成功也会补传） |
 
@@ -283,9 +286,9 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 
 ---
 
-## 8. 已知问题与待办（v1.2.9 更新）
+## 8. 已知问题与待办（v1.2.10 更新）
 
-> P0-1 / P0-2 已在 `v1.2.7` 修复，P1-3（AI 隐藏信息与日志脱敏）已在 `v1.2.8` 修复，P2-7（官方 FAQ 规则边界修复与回归矩阵）已在 `v1.2.9` 完成；接下来推进 `v1.2.10`（P2-6/P2-5 统一技能伤害入口 `dealSkillDamage`、大文件渐进拆分与快照可维护性优化）与 P1-4（README 清理与版本门禁）。
+> P0-1 / P0-2 已在 `v1.2.7` 修复，P1-3（AI 隐藏信息与日志脱敏）已在 `v1.2.8` 修复，P2-7（官方 FAQ 规则边界修复与回归矩阵）已在 `v1.2.9` 完成，Windows MinGW 独立分发静态链接与 CI 依赖门禁已在 `v1.2.10` 完成；接下来按需推进 P2-6/P2-5（统一技能伤害入口 `dealSkillDamage`、大文件渐进拆分与快照可维护性优化）与 P1-4（README 清理与版本门禁）。
 
 ### P0-1 全局牌堆数量状态：多个 `Game` 实例互相污染（已于 v1.2.7 修复）
 
@@ -406,8 +409,8 @@ Windows 下直接看输出时终端需支持 UTF-8；`main.cpp` 已设置 `SetCo
 
 - [ ] 读本文 + `CONTRIBUTING.md` + `README.md` 的更新日志/工程约定/官方规则核对记录。
 - [ ] 在项目根目录运行 `mingw32-make test`（或 CMake/CTest），确认 smoke 212 / verify 863 / fuzz 小规模通过；确认 `git status` 干净、分支 `main` 与 `origin/main` 同步。
-- [ ] 用 `python3 scripts/release_notes.py 1.2.9` 验证能提取当前版本发布说明；看 `gh release list` 最近 Release 与三平台产物。
-- [ ] 第 8 节 P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）与 P2-7（`v1.2.9`）已完成；接下来推进 `v1.2.10`（Step 5 渐进重构 + 统一技能伤害入口）与 Step 2（README 清理与 `check_version.py`）。
+- [ ] 用 `python3 scripts/release_notes.py 1.2.10` 验证能提取当前版本发布说明；看 `gh release list` 最近 Release 与三平台产物。
+- [ ] 第 8 节 P0-1/P0-2（`v1.2.7`）、P1-3（`v1.2.8`）、P2-7（`v1.2.9`）与 Windows MinGW 静态链接热修（`v1.2.10`）已完成；接下来按需推进 Step 5（渐进重构 + 统一技能伤害入口）与 Step 2（README 清理与 `check_version.py`）。
 - [ ] 若继续改代码：先建任务列表，按第 11 节先改 `VERSION` + README 更新日志，再提交、推送、观察 CI Release。
 - [ ] 每次完成后把摘要追加到 `.workbuddy/memory/YYYY-MM-DD.md`（工作区记忆，不提交）。
 

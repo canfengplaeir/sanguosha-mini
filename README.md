@@ -3,11 +3,23 @@
 军争篇官方真牌堆（1v1 153 张不含坐骑 / 多人模式 160 张含官方 7 张坐骑）、**28 名武将**（27 名具名武将进入「标将池」：五虎上将 + 标准版补齐 + 袁术，开局随机抽 5 名供玩家五选一）、
 **1v1 单挑 / 无限火力 / 2v2 团队战 / 5 人、8 人身份局**、距离系统与座位位置显示、C++17 多文件工程。
 
-当前版本：**v1.2.9**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
+当前版本：**v1.2.10**。每次更新的变更见下方[更新日志](#更新日志)；CI 全部测试通过后会自动打包并发布到 [GitHub Releases](https://github.com/canfengplaeir/sanguosha-mini/releases)。
 
 ## 更新日志
 
 > 约定：每次更新必须递增根目录 `VERSION`，并在本节顶部按版本号记录变更（详见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 第 4 节）。
+
+### v1.2.10（2026-12-19）
+
+**修复：Windows 分发版独立运行（MinGW 静态链接运行时库）**
+- **修复缺失 MinGW 运行时 DLL 报错**：此前 Windows MinGW 构建动态链接 `libgcc_s_seh-1.dll`、`libstdc++-6.dll`、`libwinpthread-1.dll`，在未安装 MSYS2/MinGW 的 Windows 电脑上双击或运行 `sgs.exe` 会弹窗报错无法启动，且易受本机 `PATH` 中旧版 `libstdc++-6.dll` 干扰。
+- **CMake 默认静态链接（`CMakeLists.txt`）**：新增 `option(SGS_MINGW_STATIC "Static-link MinGW runtime libraries on Windows" ON)`；仅在 `MINGW AND SGS_MINGW_STATIC` 时通过 `target_link_options(sgs_core PUBLIC -static)` 静态链接全部 MinGW 运行时库，生成独立单文件 `sgs.exe`、`smoke_test.exe`、`sgs_selftest.exe`（不影响 Linux GCC/Clang ASan+UBSan、macOS 与 MSVC 构建；如需动态链接可传 `-DSGS_MINGW_STATIC=OFF`）。
+- **Makefile 默认静态链接（`Makefile`）**：在 Windows（`OS=Windows_NT`）下新增 `SGS_STATIC ?= 1` 默认追加 `-static` 链接参数（不破坏 Linux/macOS 的 `make` 构建；如需关闭可传 `SGS_STATIC=0`）。
+- **CI 依赖防回归门禁（`.github/workflows/ci.yml`）**：在 `windows-mingw` job 测试通过后、打包之前新增依赖检查步骤，对 `build/sgs.exe`、`build/sgs_selftest.exe`、`build/smoke_test.exe` 执行 `objdump -p` 打印并校验 `DLL Name:` 列表，若出现 `libgcc` / `libstdc++` / `libwinpthread`（忽略大小写）则直接失败阻断发布。
+
+**验证**
+- 编译与回归：`-Wall -Wextra -Wshadow` 零警告；`mingw32-make test`（`smoke_test` 212 项、`sgs_selftest --verify` 863 项、内置 `ai`/`script` fuzz 全过）；CMake + Ninja Release `ctest --output-on-failure` 4/4 全过。
+- 脱离环境实测：`objdump -p` 确认 Makefile 与 CMake 产出的 3 个 `.exe` 均仅依赖 `KERNEL32.dll` 与 `api-ms-win-crt-*.dll` 等 Windows 系统自带 DLL（0 个 MinGW 运行时 DLL）；在仅保留 `PATH=C:\Windows\System32` 的纯净环境下直接运行 `smoke_test.exe`、`sgs_selftest.exe --verify` 与 `sgs.exe` 静默模拟均正常通过。
 
 ### v1.2.9（2026-12-18）
 
@@ -140,7 +152,7 @@
 | `tests/smoke_test.cpp` | 冒烟回归测试（牌堆守恒、实体牌 uid、明牌记忆、同归于尽平局、国色实体牌还原、反馈拿白银狮子回血、边界防护、不变量自检等） |
 | `tests/selftest.cpp` | 自检可执行 `sgs_selftest`：确定性重放、**回合边界快照→恢复→续跑的变形测试**、AI/随机玩家输入 fuzz、不变量故障注入自检、官方规则场景矩阵、失败材料落盘与复现命令 |
 | `CMakeLists.txt` / `Makefile` / `.gitignore` | CMake 与 Makefile 构建脚本（UTF-8 源码、依赖跟踪、`test`/`fuzz`/`selftest`/`clean` 目标、可选 ASan/UBSan）与忽略规则 |
-| `VERSION` / `scripts/release_notes.py` | 当前版本号（`1.2.9`）与发布说明生成脚本（从 README 更新日志提取对应版本） |
+| `VERSION` / `scripts/release_notes.py` | 当前版本号（`1.2.10`）与发布说明生成脚本（从 README 更新日志提取对应版本） |
 | `HANDOFF.md` | AI 交接文档：现状、架构入口、命令、不变量、已知问题（P0/P1/P2）、下一步路线与扩展配方 |
 | `.github/workflows/ci.yml` | GitHub Actions：Linux GCC/Clang（ASan+UBSan）、macOS、Windows MinGW 多平台构建与测试；Linux+Windows 通过即发布三平台 Release，macOS 成功后由 `attach-macos` 补传 |
 
@@ -150,7 +162,7 @@
 
 ## 构建与运行
 
-源码与文档统一为 UTF-8；Windows 控制台运行时切换到代码页 65001。
+源码与文档统一为 UTF-8；Windows 控制台运行时切换到代码页 65001。Windows MinGW 构建默认静态链接 MinGW 运行时库（`Makefile` `SGS_STATIC ?= 1` / `CMake` `SGS_MINGW_STATIC=ON`），产出的 `sgs.exe` 可直接在未安装 MSYS2/MinGW 的 Windows 电脑独立运行，无需额外拷贝 `libgcc_s_seh-1.dll` / `libstdc++-6.dll` / `libwinpthread-1.dll`。
 
 ```bash
 make                 # MinGW-w64 / Linux：生成 sgs(.exe)
