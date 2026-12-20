@@ -1,11 +1,11 @@
 ============================================================
-三国杀极简版 正式版 1.3（v1.3.0）—— 跨平台 UTF-8 版工程包
+三国杀极简版 正式版 1.4（v1.4.0）—— 跨平台 UTF-8 版工程包
 ============================================================
 
-【当前版本概况（v1.3.0，详见 README.md 更新日志）】
+【当前版本概况（v1.4.0，详见 README.md 更新日志）】
 - 28 名注册武将（0 号占位无名武将 + 标将池 27 名具名武将：魏 7 / 蜀 8 / 吴 8 / 群 4，开局随机 5 选 1）；
 - 5 种游戏模式：1. 1v1 单挑（153 张） · 2. 无限火力（摸 3 杀不限次） · 3. 2v2 团队战（4 人 160 张） · 4. 身份局·5 人（160 张） · 5. 身份局·8 人（160 张）；
-- 军争官方 41 种牌（153 张基础 + 7 张官方坐骑）；确定性 RNG、可执行不变量、SGS_SNAPSHOT 4 键值快照与 sgs_selftest 自检；
+- 军争官方 41 种牌（153 张基础 + 7 张官方坐骑）；确定性 RNG、可执行不变量、SGS_SNAPSHOT 5 键值快照（含 aiDifficulty）与 sgs_selftest 自检（含 --bench-ab 镜像难度 A/B）；
 - 开源许可：MIT License（见根目录 LICENSE）。
 
 ------------------------------------------------------------
@@ -53,8 +53,8 @@
 
 六、文件说明
 ------------------------------------------------------------
-- src/        规则内核（game_core / game_target / game_turn / game_play / game_sha / game_cards / game_skills）、武将（general + general_{shu,wu,wei,qun}）、模式、AI（ai / ai_play）、确定性 RNG（rng.h）、控制台、模拟、入口
-- tests/      smoke_test.cpp（冒烟回归）与 selftest.cpp + selftest_common.h + selftest_rules.cpp + selftest_rules_faq.cpp + selftest_identity.cpp + selftest_ai.cpp + selftest_audit.cpp（sgs_selftest 自检：verify/fuzz/bench/replay）
+- src/        规则内核（game_core / game_target / game_turn / game_play / game_sha / game_cards / game_skills）、武将（general + general_{shu,wu,wei,qun}）、模式、AI（ai / ai_play / ai_view.h 公开视图 / controller 控制器）、确定性 RNG（rng.h）、控制台（EventSink/ScopedSilentOutput）、模拟、入口
+- tests/      smoke_test.cpp（冒烟回归）与 selftest.cpp + selftest_common.h + selftest_rules.cpp + selftest_rules_faq.cpp + selftest_identity.cpp + selftest_ai.cpp + selftest_audit.cpp + selftest_arch.cpp（sgs_selftest 自检：verify/fuzz/bench/bench-ab/replay）
 - CMakeLists.txt / Makefile  多平台构建脚本（UTF-8、依赖跟踪、test/fuzz/selftest/clean，可选 ASan+UBSan）
 - .github/workflows/ci.yml   GitHub Actions（Node 24 Actions：version_check、Linux GCC/Clang + ASan/UBSan、macOS、Windows MinGW + DLL 零依赖门禁）
 - .gitignore  构建产物与失败制品忽略规则
@@ -105,3 +105,5 @@
 - v1.2.14：全量官方 FAQ 深度审计 + 控制台速查校准 + README/CI/LICENSE 现代化收官 + 5000 局高强度 Fuzz——统一 resolveDyingState 按 currentTurnPlayer 座次求桃并钳制 maxHp；修复大乔【国色】置入判定区误提前询问无懈并补公开信念记录；【闪电】全员已有时绕回自身判定区末尾；【铁索连环】先解除自身横置再结算并从 currentTurnPlayer 按座次传导；吕蒙【克己】通过 TurnPhase/isInOwnPlayPhase 严格限定己方出牌阶段；许褚【裸衣】回合结束自动清理；袁术【庸肆】弃牌覆盖装备区；诸葛亮【观星】按总可用张数安全钳制；equipCard 换装先守恒再触发白银狮子/枭姬；修复司马懿【鬼才】评估日志与【天妒】存活保护；全面校准 showRuleHelp()、playPhase() 快捷键栏与武将 desc()；清理 README 过期历史与死测试名；CI Actions 升级至 Node 24（checkout@v7 / upload-artifact@v7 / download-artifact@v8 / setup-msys2@v2）；新增根目录 MIT LICENSE 并纳入打包；新增 tests/selftest_audit.cpp，selftest --verify 扩展到 1217 项（+151）；smoke 212，CTest 4/4，5000 局高强度全模式 fuzz（2500 ai + 2500 script，seed 20261219）零失败，objdump 零 MinGW DLL 与纯净 System32 PATH 复核全过。
 
 - v1.3.0：AI 算法跃升（5 处瑕疵修复 + 精确贝叶斯 3 维身份信念 + 候选动作 EV 评分器 + 弃牌协同 + --bench 量化评测）——消除华佗【急救】2 处隐藏手牌透视改为纯公开信息概率 estimateRedCardProb；修复溢出防弃 AOE 误伤与 1 血 0 杀自杀决斗；新增多人【五谷丰登】阵营收益评估 aiWuguScore；延时锦囊与大乔【国色】改为 !hasJudgeCard 允许叠加控场；优化健康缺血吃桃时机（低成本回血优先 + 多人局留 1 桃救濒危友方）；新增 RoleBelief 与 Game::computeRoleBeliefs 精确槽位消元贝叶斯后验并接入 aiHostility 与内奸控场（保持 SGS_SNAPSHOT 4 兼容，含最高嫌疑防僵局与 runLoop 兜底）；aiPlayPhase 升级为 AiActionKind/AiCandidate 统一 EV 评分器（过牌换牌前置、破防先于进攻、连招顺序优化）；新增弃牌手牌结构协同估值（aiDiscardCardValue / aiPickDiscardIndex / aiPickYongsiDiscard：连弩保杀、酒杀配对、残血桃>闪>无懈、花色多样、庸肆受伤白银狮子回血）；selftest 新增 --bench（含 --omniscient 对比开关），selftest --verify 扩展到 1290 项（+73）；1000 局全模式基准 + 身份局公开贝叶斯 vs 全知对比全过；零警告，smoke 212，CTest 4/4，250×5 ai/script fuzz 全过，objdump 零 MinGW DLL。
+
+- v1.4.0：核心架构解耦（默认 AI_TACTICAL 行为与 v1.3.0 逐字节一致）——新增编译期防透视只读视图 src/ai_view.h（PublicPlayerView/PublicGameView，存活他人 revealedIdentity 固定 ID_NONE、仅暴露手牌张数；estimateRedCardProb/aiPickFanjianSuit/aiHuogongKnownSuit/knownOppCount 经视图读取公开数据）；新增 src/controller.h/.cpp（PlayerController 接口、HumanConsoleController、AiController，Game::controllerFor 分派）与 3 档 AI 难度 AiDifficulty（AI_CASUAL 休闲基础出牌 / AI_STANDARD 标准 EV 无连招明牌火攻无最后无懈留防无协同弃牌 / AI_TACTICAL 高手默认完整策略），Player::aiDifficulty 逐座位可设，快照升级 SGS_SNAPSHOT 5（pflags 新增 aiDifficulty 校验 0/1/2，拒绝 1/2/3/4/99）；新增镜像 A/B 评测 sgs_selftest --bench-ab（同种子同选将镜像两局互换难度，duel/team 实测 TACTICAL vs CASUAL 69.5%/74.0%、vs STANDARD 53.5%/52.0%）；新增 EventSink/ConsoleEventSink/NullEventSink/NullStreambuf/ScopedSilentOutput/isOutputSilent 零开销静默输出（showBothStatus 静默早退；--fuzz 主路径静默、失败再捕获 transcript；--bench/--bench-ab/simulation 使用静默），identity8 200 局 2238→416ms（约 5.4×）、250×5 fuzz ai 3208→~1000ms / script 2979→~880ms（约 3.1~3.4×）；Game::beliefEpoch + RoleBelief 版本号缓存（recordPublicAction/handleDeath/setLord/assignIdentities/setupIdentitySeats/loadSnapshot 失效刷新，缓存与直算 <1e-12 一致）；General 37 个虚布尔收口为 enum SkillFlag 位标志 + 单一 skillFlags() 虚函数 + 37 个非虚内联转发器，27 名武将各覆写一行，aiTriedMask 具名 AiTriedBit；card.h 新增 constexpr CARD_META[41] 声明式表（名称/分类/武器射程与评分/防具评分/锦囊距离/响应牌属性，static_assert 锁定），cardNameOf/分类/weaponRangeOf/weaponRank/armorRank/Game::trickUseRange 全部查表；新增 tests/selftest_arch.cpp，--verify 1290→1380（+90）；零警告，smoke 212，CTest 4/4，250×5 ai/script fuzz 全过，objdump 零 MinGW DLL，5 模式 seed=20261219 输出 SHA-256 5/5 与 v1.3.0 一致。

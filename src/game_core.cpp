@@ -21,6 +21,8 @@ turnNo = 0;
 mode = ModeRegistry::get(0);
 addSeat(p1);
 addSeat(p2);
+p1->aiDifficulty = defaultAiDifficulty;
+p2->aiDifficulty = defaultAiDifficulty;
 initDeck();
 }
 
@@ -100,7 +102,10 @@ int change = (weight > 0) ? delta : -delta;
 int v = actor->lordStance + change;
 if (v > 100) v = 100;
 if (v < -100) v = -100;
+if (v != actor->lordStance) {
 actor->lordStance = v;
+invalidateRoleBeliefCache(); // 公开立场变化：所有基于 lordStance 的贝叶斯后验失效
+}
 }
 
 // 身份局公开信息 AI 的敌意分（v1.3.0 接入精确贝叶斯 3 维身份信念 computeRoleBeliefs）：
@@ -113,6 +118,19 @@ int Game::aiHostility(const Player* self, const Player* other) const {
     if (!isIdentityMode() || omniscientAI) return sameTeam(self, other) ? -100 : 100;
     if (other->isDead) return sameTeam(self, other) ? -100 : 100; // 阵亡角色身份公开
     Identity me = self->identity;
+    if (self->aiDifficulty == AI_CASUAL) {
+        // 休闲 AI：不启用精确贝叶斯槽位消元，只按“主公/自己”粗判，且保证任何存活局面都至少有一名可攻击目标
+        // （避免粗规则把全场都当友方导致回合提前终止、互相僵持囤牌的退化）。
+        bool otherLord = other->isLord || other == lordPlayer;
+        if (otherLord) {
+            if (me == ID_REBEL) return 100;
+            if (me == ID_RENEGADE) return (aliveSeatCount() >= 3) ? -100 : 100;
+            return -100;
+        }
+        if (me == ID_LORD || me == ID_LOYALIST) return 60; // 主公方休闲 AI：只认主公为友，其余均按敌方处理
+        if (me == ID_REBEL) return (other->lordStance <= -10) ? -50 : 100;
+        return 100; // 内奸：除保主阶段的主公外均视为可攻击对象
+    }
     if (me == ID_NONE) return sameTeam(self, other) ? -100 : 100;
     bool otherLord = other->isLord || other == lordPlayer;
     if (me == ID_LORD || me == ID_LOYALIST) {
@@ -391,6 +409,7 @@ return os.str();
 void Game::handleDeath(Player* dead) {
 if (dead == NULL || dead->isDead) return;
 dead->isDead = true;
+invalidateRoleBeliefCache(); // 阵亡揭示身份：身份槽位与后验概率需重算
 cout << "【阵亡】" << dead->name << " 阵亡！其所有牌置入弃牌堆。" << endl;
 while (!dead->handCards.empty()) dead->takeHandCardAt(0, true);
 std::optional<Card>* slots[4] = { &dead->weapon, &dead->armor, &dead->offMount, &dead->defMount };
@@ -593,6 +612,10 @@ extraOwners.push_back(std::unique_ptr<Player>(new Player("电脑乙", GeneralReg
 extraOwners.push_back(std::unique_ptr<Player>(new Player("队友", GeneralRegistry::get(0)->maxHp(), true, this)));
 addSeat(extraOwners[0].get());
 addSeat(extraOwners[1].get());
+for (size_t i = 0; i < seatOrder.size(); ++i) {
+if (seatOrder[i] == NULL) continue;
+seatOrder[i]->aiDifficulty = (i < seatDifficultyPreset.size()) ? seatDifficultyPreset[i] : defaultAiDifficulty;
+}
 initDeck(true);            // 160 张：153 张基础牌 + 官方 7 张坐骑
 cout << "\n【2v2 团队战】1 号位 玩家1（蓝队）· 2 号位 电脑甲（红队）· 3 号位 电脑乙（红队）· 4 号位 队友（蓝队）" << endl;
 cout << "  牌堆：160 张（军争官方牌表 + 7 张坐骑）；1/4 号位为一队，2/3 号位为一队，一队全灭则另一队获胜。" << endl;
@@ -614,6 +637,11 @@ addSeat(extraOwners.back().get());
 }
 initDeck(true); // 身份局使用军争 160 张牌堆（含官方 7 张坐骑）
 for (size_t i = 0; i < seatOrder.size(); ++i) if (seatOrder[i] != NULL) seatOrder[i]->lordStance = 0;
+for (size_t i = 0; i < seatOrder.size(); ++i) {
+if (seatOrder[i] == NULL) continue;
+seatOrder[i]->aiDifficulty = (i < seatDifficultyPreset.size()) ? seatDifficultyPreset[i] : defaultAiDifficulty;
+}
+invalidateRoleBeliefCache();
 cout << "\n【身份局】" << n << " 人身份场：1 号位 玩家1（主公）· 其余为电脑玩家；军争牌堆 160 张（含坐骑）。" << endl;
 cout << "  身份配置：标准 " << n << " 人局；主公身份公开，其余身份隐藏，结算时揭示。" << endl;
 }
@@ -696,14 +724,9 @@ if (range <= 0) return true;
 return distanceBetween(from, to) <= range;
 }
 
-// 锦囊的使用距离（官方规则）：只有【顺手牵羊】【兵粮寸断】限距离 1；
-// 【火攻】【铁索连环】【过河拆桥】【决斗】【乐不思蜀】等均无距离限制
+// 锦囊的使用距离（官方规则）：只有【顺手牵羊】【兵粮寸断】限距离 1（数据来自声明式 CARD_META）
 int Game::trickUseRange(CardType t) {
-switch (t) {
-case CARD_SHUNSHOU: return 1;
-case CARD_BINGLIANGCUNDUAN: return 1;
-default: return 0;
-}
+return cardMetaOf(t).trickRange;
 }
 
 bool Game::trickTargetInRange(Player* from, Player* to, CardType t) const {

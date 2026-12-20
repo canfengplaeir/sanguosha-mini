@@ -65,13 +65,12 @@ virtual bool onShaTargeted(Player* self, Player* target, Game* g);
 // 诸葛亮：观星（准备阶段观看牌堆顶 X 张并重排）+ 空城（锁定技：无手牌时不能成为【杀】/【决斗】的目标）
 class GeneralZhugeLiang : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_GUANXING | SKILL_KONGCHENG); }
 virtual std::string name() const { return "诸葛亮"; }
 virtual int faction() const { return 2; }
 virtual int maxHp() const { return 3; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("观星"); v.push_back("空城"); return v; }
 virtual std::string desc() const { return "观星：准备阶段，你可以观看牌堆顶的 X 张牌（X 为存活角色数且至多为 5），然后将其中任意数量的牌以任意顺序置于牌堆顶，其余置于牌堆底；空城（锁定技）：若你没有手牌，你不能成为【杀】或【决斗】的目标"; }
-virtual bool hasGuanxing() const { return true; }
-virtual bool hasKongcheng() const { return true; }
 virtual int aiThreatMod() const { return -3; } // 空城时免疫杀/决斗，集火优先级略降
 virtual void onTurnStart(Player* self, Player* opponent);
 };
@@ -79,13 +78,12 @@ virtual void onTurnStart(Player* self, Player* opponent);
 // 刘备：仁德（出牌阶段可将任意张手牌交给其他角色，本阶段首次给出达到两张时回复1点体力）+ 激将（主公技）
 class GeneralLiuBei : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_RENDE | SKILL_JIJIANG); }
 virtual std::string name() const { return "刘备"; }
 virtual int faction() const { return 2; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("仁德"); v.push_back("激将"); return v; }
 virtual std::string desc() const { return "仁德：出牌阶段，你可以将任意张手牌交给其他角色；当你于此阶段内给出的牌首次达到两张时，你回复1点体力（快捷键 r）；激将（主公技）：当你需要使用或打出一张【杀】时，你可以令其他蜀势力角色选择是否打出一张【杀】（视为由你使用或打出，出牌阶段按 j 发动）"; }
-virtual bool isRende() const { return true; }
-virtual bool hasJijiang() const { return true; }
 virtual int aiThreatMod() const { return 2; } // 可给队友补牌/回血
 virtual std::string activeSkillKey() const { return "r"; }
 virtual std::string activeSkillName() const { return "仁德"; }
@@ -95,14 +93,12 @@ virtual bool useActiveSkill(Player* self, Player* opponent, Game* g);
 // 黄月英：集智（使用非延时锦囊时摸一张牌）+ 奇才（锁定技：使用锦囊牌无距离限制）
 class GeneralHuangYueYing : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_JIZHI | SKILL_QICAI | SKILL_FEMALE); }
 virtual std::string name() const { return "黄月英"; }
 virtual int faction() const { return 2; }
 virtual int maxHp() const { return 3; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("集智"); v.push_back("奇才"); return v; }
 virtual std::string desc() const { return "集智：当你使用一张非延时类锦囊牌时，你可以摸一张牌；奇才（锁定技）：你使用锦囊牌无距离限制（【顺手牵羊】【兵粮寸断】不受距离 1 限制）"; }
-virtual bool hasJizhi() const { return true; }
-virtual bool hasQicai() const { return true; }
-virtual bool isFemale() const { return true; }
 virtual int aiThreatMod() const { return 4; } // 锦囊过牌，威胁高
 virtual void onCardUsed(Player* user, const Card& card, Player* target);
 };

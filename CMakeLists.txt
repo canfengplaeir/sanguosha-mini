@@ -47,7 +47,8 @@ add_executable(sgs_selftest
     tests/selftest_rules_faq.cpp
     tests/selftest_identity.cpp
     tests/selftest_ai.cpp
-    tests/selftest_audit.cpp)
+    tests/selftest_audit.cpp
+    tests/selftest_arch.cpp)
 target_include_directories(sgs_selftest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
 target_link_libraries(sgs_selftest PRIVATE sgs_core)
 add_test(NAME selftest_verify COMMAND sgs_selftest --verify)

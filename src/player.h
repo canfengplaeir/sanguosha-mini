@@ -15,6 +15,32 @@
 class Game;
 class General;
 
+// ==================== AI 难度档位（v1.4.0） ====================
+// AI_CASUAL：休闲/入门（基础直接出牌，不启用贝叶斯坑位消元、明牌连招、最后无懈留防与弃牌协同）；
+// AI_STANDARD：标准（常规记牌 + 公开立场 + 基础技能协同，不做精细连招排序与全深度无懈留牌）；
+// AI_TACTICAL：高手（默认，完整 EV 动作评分器 + 精确贝叶斯 3 维信念 + 明牌/装备技能联动 + 弃牌协同）。
+enum AiDifficulty {
+AI_CASUAL = 0,
+AI_STANDARD = 1,
+AI_TACTICAL = 2
+};
+inline const char* aiDifficultyName(int d) {
+switch (d) {
+case AI_CASUAL: return "休闲";
+case AI_STANDARD: return "标准";
+case AI_TACTICAL: return "高手";
+default: return "未知";
+}
+}
+// AI 本回合已尝试过的主动技能位（aiTriedMask 具名常量，消除 1/2/4/8/16 魔数）
+enum AiTriedBit {
+AI_TRIED_RENDE = 1 << 0,
+AI_TRIED_JIEYIN = 1 << 1,
+AI_TRIED_QINGNANG = 1 << 2,
+AI_TRIED_LIJIAN = 1 << 3,
+AI_TRIED_FANJIAN = 1 << 4
+};
+
 class Player;
 // ==================== 身份局铺路：身份枚举 ====================
 // 身份局（5 人 / 8 人）的标准身份配置；当前版本只用于「主公」认定与胜利判定，
@@ -79,7 +105,8 @@ bool qingnangUsed;    // 【华佗·青囊】本回合是否已发动
 bool lijianUsed;      // 【貂蝉·离间】本回合是否已发动
 bool fanjianUsed;     // 【周瑜·反间】本回合是否已发动
 bool jijiangTried;    // AI：【刘备·激将】本回合是否已尝试发动（避免重复刷日志）
-int aiTriedMask;      // AI：本回合已尝试过的主动技能位掩码（1仁德 2结姻 4青囊 8离间 16反间）
+int aiTriedMask;      // AI：本回合已尝试过的主动技能位掩码（AiTriedBit：1仁德 2结姻 4青囊 8离间 16反间）
+AiDifficulty aiDifficulty; // AI 难度档位（默认 AI_TACTICAL；随 pflags 持久化，可逐座位指定以做 A/B 对战）
 bool isAI;
 int shaUsedCount;
 bool zhihengUsed;

@@ -6,9 +6,8 @@
 //     不满足即视为损坏快照并返回 false；
 //   · 快照粒度：完整回合边界（Game::runLoop 每次调用 turnBoundaryHook 时）。
 //     该时刻没有任何规则结算栈在运行，恢复后从下一座位继续 runLoop 即可逐字节复现后续对局。
-// 版本：SGS_SNAPSHOT 4（v1.2.12：g 行与 pflags 行由位置参数升级为自描述的 key=value 字段，
-//       严格校验必填键恰好一次/未知键/非法布尔/整型范围；loadSnapshot 使用轻量 staging 构造，
-//       不再创建默认 Player 或构建/洗牌牌堆；旧版本 1/2/3 与未知未来版本均被拒绝）。
+// 版本：SGS_SNAPSHOT 5（v1.4.0：在 v4 键值格式基础上，pflags 新增 aiDifficulty 字段持久化 3 档 AI 难度
+//       ∈ {0 休闲, 1 标准, 2 高手}；g 行 18 键与 pflags 其余 25 键格式不变。旧版本 1/2/3/4 与未来版本均被拒绝）。
 #include "game.h"
 #include <climits>
 #include <iomanip>
@@ -33,6 +32,7 @@ struct SnapPlayerData {
     int lordStance = 0;
     bool hasUsedJiu = false, isJiuActive = false, luoyiActive = false;
     bool usedShaThisTurn = false;
+    int aiDifficulty = 2; // AI 难度（默认 AI_TACTICAL）
     int rendenGiven = 0;
     bool rendenHealed = false, jieyinUsed = false, qingnangUsed = false;
     bool lijianUsed = false, fanjianUsed = false, jijiangTried = false;
@@ -192,7 +192,7 @@ private:
 
 string Game::saveSnapshot() const {
     ostringstream os;
-    os << "SGS_SNAPSHOT 4\n";
+    os << "SGS_SNAPSHOT 5\n";
     os << "rng " << rng.s[0] << ' ' << rng.s[1] << ' ' << rng.s[2] << ' ' << rng.s[3] << "\n";
     int modeIdx = 0;
     for (int i = 0; i < ModeRegistry::count(); ++i) {
@@ -266,6 +266,7 @@ string Game::saveSnapshot() const {
         pv.i("totalUsed", p->totalUsed);
         pv.i("gainedCount", p->gainedCount);
         pv.i("lordStance", p->lordStance);
+        pv.i("aiDifficulty", (int)p->aiDifficulty);
         os << pv.str() << "\n";
         os << "pcounts";
         for (int t = 0; t < CARD_TYPE_COUNT; ++t) os << ' ' << p->leftByType[t];
@@ -328,7 +329,7 @@ bool Game::loadSnapshot(const string& text, string* error) {
     {
         istringstream is;
         if (!expect("SGS_SNAPSHOT", is) || !(is >> version)) return fail("bad snapshot header");
-        if (version != 4) return fail("unsupported snapshot version: " + to_string(version));
+        if (version != 5) return fail("unsupported snapshot version: " + to_string(version));
     }
     {
         istringstream is;
@@ -449,9 +450,12 @@ bool Game::loadSnapshot(const string& text, string* error) {
             ok = ok && kv.readInt("totalUsed", p.totalUsed, "pflags", kerr);
             ok = ok && kv.readInt("gainedCount", p.gainedCount, "pflags", kerr);
             ok = ok && kv.readInt("lordStance", p.lordStance, "pflags", kerr);
+            ok = ok && kv.readInt("aiDifficulty", p.aiDifficulty, "pflags", kerr);
             if (!ok) return fail(kerr);
             if (id < (int)ID_NONE || id > (int)ID_RENEGADE) return fail("pflags: identity out of range");
             if (p.lordStance < -100 || p.lordStance > 100) return fail("pflags: lordStance out of range");
+            if (p.aiDifficulty < (int)AI_CASUAL || p.aiDifficulty > (int)AI_TACTICAL)
+                return fail("pflags: aiDifficulty out of range");
             if (p.rendenGiven < 0) return fail("pflags: rendenGiven must be non-negative");
             if (p.aiTriedMask < 0) return fail("pflags: aiTriedMask must be non-negative");
             if (p.shaUsedCount < 0) return fail("pflags: shaUsedCount must be non-negative");
@@ -540,6 +544,7 @@ bool Game::loadSnapshot(const string& text, string* error) {
         p->identity = (Identity)sp.identity;
         p->isLord = sp.isLord;
         p->lordStance = sp.lordStance;
+        p->aiDifficulty = (AiDifficulty)sp.aiDifficulty;
         p->hasUsedJiu = sp.hasUsedJiu;
         p->isJiuActive = sp.isJiuActive;
         p->luoyiActive = sp.luoyiActive;
@@ -652,5 +657,6 @@ bool Game::loadSnapshot(const string& text, string* error) {
     for (int i = 0; i < CARD_TYPE_COUNT; ++i) cardNum[i] = staging.cardNum[i];
     cardNumTotal = staging.cardNumTotal;
     turnBoundaryHook = nullptr; // 快照不保存测试钩子；旧对局的回调不应延续到恢复后的对局
+    invalidateRoleBeliefCache(); // 快照提交后公开身份状态已整体替换：清空旧信念缓存
     return true;
 }

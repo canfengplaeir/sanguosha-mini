@@ -35,3 +35,40 @@ private:
     ScopedCoutCapture(const ScopedCoutCapture&) = delete;
     ScopedCoutCapture& operator=(const ScopedCoutCapture&) = delete;
 };
+
+// ==================== 输出事件通道 / 零开销静默输出（v1.4.0） ====================
+// EventSink：规则层输出事件的轻量抽象，控制台走 ConsoleEventSink，模拟/评测走 NullEventSink。
+class EventSink {
+public:
+    virtual ~EventSink();
+    virtual void emit(const std::string& text) = 0;
+};
+class ConsoleEventSink : public EventSink {
+public:
+    void emit(const std::string& text) override;
+};
+class NullEventSink : public EventSink {
+public:
+    void emit(const std::string& text) override { (void)text; }
+};
+
+// 零拷贝空输出缓冲区：overflow/xsputn 直接成功返回，不分配任何内存
+class NullStreambuf : public std::streambuf {
+protected:
+    int overflow(int c) override { return c; }
+    std::streamsize xsputn(const char*, std::streamsize n) override { return n; }
+};
+
+// RAII 静默输出：把 std::cout 重定向到 NullStreambuf（与 ScopedCoutCapture 互不干扰）。
+// 高频热路径（如 showBothStatus）可先查 isOutputSilent() 直接早退，连字符串拼接都省掉。
+class ScopedSilentOutput {
+public:
+    ScopedSilentOutput();
+    ~ScopedSilentOutput();
+private:
+    std::streambuf* oldBuf;
+    NullStreambuf nullBuf;
+    ScopedSilentOutput(const ScopedSilentOutput&) = delete;
+    ScopedSilentOutput& operator=(const ScopedSilentOutput&) = delete;
+};
+bool isOutputSilent();

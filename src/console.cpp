@@ -49,3 +49,22 @@ ScopedCoutCapture::~ScopedCoutCapture() {
     std::cout.rdbuf(oldBuf);
 }
 std::string ScopedCoutCapture::text() const { return buffer.str(); }
+
+// ==================== 输出事件通道 / 零开销静默输出（v1.4.0） ====================
+namespace {
+int g_silentDepth = 0;
+}
+
+EventSink::~EventSink() {}
+void ConsoleEventSink::emit(const std::string& text) { std::cout << text; }
+
+bool isOutputSilent() { return g_silentDepth > 0; }
+
+ScopedSilentOutput::ScopedSilentOutput() {
+    ++g_silentDepth;
+    oldBuf = std::cout.rdbuf(&nullBuf);
+}
+ScopedSilentOutput::~ScopedSilentOutput() {
+    std::cout.rdbuf(oldBuf);
+    --g_silentDepth;
+}

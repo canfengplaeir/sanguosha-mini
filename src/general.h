@@ -16,6 +16,46 @@
 class Player;
 class Game;
 
+// —— 技能标识（v1.4.0 收口为位标志：新增武将只需覆写一行 skillFlags()）——
+enum SkillFlag : std::uint64_t {
+    SKILL_TIANDU = 1ULL << 0, // 郭嘉【天妒】
+    SKILL_QINGGUO = 1ULL << 1, // 甄姬【倾国】
+    SKILL_ZHIHENG = 1ULL << 2, // 孙权【制衡】
+    SKILL_KUROU = 1ULL << 3, // 黄盖【苦肉】
+    SKILL_QIXI = 1ULL << 4, // 甘宁【奇袭】
+    SKILL_YIJI = 1ULL << 5, // 郭嘉【遗计】
+    SKILL_JIANXIONG = 1ULL << 6, // 曹操【奸雄】
+    SKILL_TUXI = 1ULL << 7, // 张辽【突袭】
+    SKILL_GUANXING = 1ULL << 8, // 诸葛亮【观星】
+    SKILL_KONGCHENG = 1ULL << 9, // 诸葛亮【空城】
+    SKILL_WUSHUANG = 1ULL << 10, // 吕布【无双】
+    SKILL_GANGLIE = 1ULL << 11, // 夏侯惇【刚烈】
+    SKILL_QIANXUN = 1ULL << 12, // 陆逊【谦逊】
+    SKILL_LIANYING = 1ULL << 13, // 陆逊【连营】
+    SKILL_FANKUI = 1ULL << 14, // 司马懿【反馈】
+    SKILL_GUICAI = 1ULL << 15, // 司马懿【鬼才】
+    SKILL_LUOYI = 1ULL << 16, // 许褚【裸衣】
+    SKILL_GUOSE = 1ULL << 17, // 大乔【国色】
+    SKILL_LIULI = 1ULL << 18, // 大乔【流离】
+    SKILL_YONGSI = 1ULL << 19, // 袁术【庸肆】
+    SKILL_WEIDI = 1ULL << 20, // 袁术【伪帝】
+    SKILL_RENDE = 1ULL << 21, // 刘备【仁德】
+    SKILL_JIJIANG = 1ULL << 22, // 刘备【激将】
+    SKILL_HUJIA = 1ULL << 23, // 曹操【护驾】
+    SKILL_JIUYUAN = 1ULL << 24, // 孙权【救援】
+    SKILL_JIZHI = 1ULL << 25, // 黄月英【集智】
+    SKILL_QICAI = 1ULL << 26, // 黄月英【奇才】
+    SKILL_JIEYIN = 1ULL << 27, // 孙尚香【结姻】
+    SKILL_XIAOJI = 1ULL << 28, // 孙尚香【枭姬】
+    SKILL_KEJI = 1ULL << 29, // 吕蒙【克己】
+    SKILL_JIJIU = 1ULL << 30, // 华佗【急救】
+    SKILL_QINGNANG = 1ULL << 31, // 华佗【青囊】
+    SKILL_LIJIAN = 1ULL << 32, // 貂蝉【离间】
+    SKILL_BIYUE = 1ULL << 33, // 貂蝉【闭月】
+    SKILL_YINGZI = 1ULL << 34, // 周瑜【英姿】
+    SKILL_FANJIAN = 1ULL << 35, // 周瑜【反间】
+    SKILL_FEMALE = 1ULL << 36 // 性别（女性武将覆写为 true；结姻/离间判定用）
+};
 class General {
 public:
 virtual ~General() {}
@@ -30,45 +70,46 @@ virtual bool canConvertFromEquip() const { return false; }                 // �
 virtual bool canActAsShan(const Card& c) const { (void)c; return false; }  // 可当【闪】打出
 virtual std::string convertTag() const { return ""; }                          // 转化技能名（用于提示）
 virtual std::string shanTag() const { return convertTag(); }                   // 把牌当【闪】时的技能名（甄姬【倾国】）
-// —— 技能标识（供规则与 AI 判断，不依赖名字字符串）——
-virtual bool hasTiandu() const { return false; }                          // 郭嘉【天妒】
-virtual bool isQingguo() const { return false; }                          // 甄姬【倾国】
-virtual bool isZhiheng() const { return false; }                          // 孙权【制衡】
-virtual bool isKurou() const { return false; }                            // 黄盖【苦肉】
-virtual bool isQixi() const { return false; }                             // 甘宁【奇袭】
-virtual bool hasYiji() const { return false; }                            // 郭嘉【遗计】
-virtual bool isJianxiong() const { return false; }                        // 曹操【奸雄】
-virtual bool isTuxi() const { return false; }                            // 张辽【突袭】
-virtual bool hasGuanxing() const { return false; }                       // 诸葛亮【观星】
-virtual bool hasKongcheng() const { return false; }                      // 诸葛亮【空城】
-virtual bool isWushuang() const { return false; }                        // 吕布【无双】
-virtual bool isGanglie() const { return false; }                         // 夏侯惇【刚烈】
-virtual bool hasQianxun() const { return false; }                        // 陆逊【谦逊】
-virtual bool hasLianying() const { return false; }                       // 陆逊【连营】
-virtual bool isFankui() const { return false; }                          // 司马懿【反馈】
-virtual bool isGuicai() const { return false; }                          // 司马懿【鬼才】
-virtual bool isLuoyi() const { return false; }                           // 许褚【裸衣】
-virtual bool hasGuose() const { return false; }                          // 大乔【国色】
-virtual bool hasLiuli() const { return false; }                          // 大乔【流离】
-virtual bool isYongsi() const { return false; }                          // 袁术【庸肆】
-virtual bool hasWeidi() const { return false; }                          // 袁术【伪帝】
-// ===== 标准版补齐（第五批）：刘备 / 黄月英 / 孙尚香 / 吕蒙 / 华佗 / 貂蝉 =====
-virtual bool isRende() const { return false; }                            // 刘备【仁德】
-virtual bool hasJijiang() const { return false; }                         // 刘备主公技【激将】
-virtual bool hasHujia() const { return false; }                           // 曹操主公技【护驾】
-virtual bool hasJiuyuan() const { return false; }                         // 孙权主公技【救援】
-virtual bool hasJizhi() const { return false; }                           // 黄月英【集智】
-virtual bool hasQicai() const { return false; }                           // 黄月英【奇才】
-virtual bool isJieyin() const { return false; }                           // 孙尚香【结姻】
-virtual bool hasXiaoji() const { return false; }                          // 孙尚香【枭姬】
-virtual bool isKeji() const { return false; }                             // 吕蒙【克己】
-virtual bool isJijiu() const { return false; }                            // 华佗【急救】
-virtual bool isQingnang() const { return false; }                         // 华佗【青囊】
-virtual bool isLijian() const { return false; }                           // 貂蝉【离间】
-virtual bool isBiyue() const { return false; }                            // 貂蝉【闭月】
-virtual bool hasYingzi() const { return false; }                           // 周瑜【英姿】
-virtual bool isFanjian() const { return false; }                          // 周瑜【反间】
-virtual bool isFemale() const { return false; }                           // 性别（默认男性；女性武将覆写为 true）【结姻/离间判定用】
+// 单一虚函数返回技能位向量；以下 isX()/hasX() 均为非虚内联转发器（调用点保持不变）
+virtual std::uint64_t skillFlags() const { return 0; }
+bool hasSkill(SkillFlag f) const { return (skillFlags() & (std::uint64_t)f) != 0; }
+bool hasTiandu() const { return hasSkill(SKILL_TIANDU); }
+bool isQingguo() const { return hasSkill(SKILL_QINGGUO); }
+bool isZhiheng() const { return hasSkill(SKILL_ZHIHENG); }
+bool isKurou() const { return hasSkill(SKILL_KUROU); }
+bool isQixi() const { return hasSkill(SKILL_QIXI); }
+bool hasYiji() const { return hasSkill(SKILL_YIJI); }
+bool isJianxiong() const { return hasSkill(SKILL_JIANXIONG); }
+bool isTuxi() const { return hasSkill(SKILL_TUXI); }
+bool hasGuanxing() const { return hasSkill(SKILL_GUANXING); }
+bool hasKongcheng() const { return hasSkill(SKILL_KONGCHENG); }
+bool isWushuang() const { return hasSkill(SKILL_WUSHUANG); }
+bool isGanglie() const { return hasSkill(SKILL_GANGLIE); }
+bool hasQianxun() const { return hasSkill(SKILL_QIANXUN); }
+bool hasLianying() const { return hasSkill(SKILL_LIANYING); }
+bool isFankui() const { return hasSkill(SKILL_FANKUI); }
+bool isGuicai() const { return hasSkill(SKILL_GUICAI); }
+bool isLuoyi() const { return hasSkill(SKILL_LUOYI); }
+bool hasGuose() const { return hasSkill(SKILL_GUOSE); }
+bool hasLiuli() const { return hasSkill(SKILL_LIULI); }
+bool isYongsi() const { return hasSkill(SKILL_YONGSI); }
+bool hasWeidi() const { return hasSkill(SKILL_WEIDI); }
+bool isRende() const { return hasSkill(SKILL_RENDE); }
+bool hasJijiang() const { return hasSkill(SKILL_JIJIANG); }
+bool hasHujia() const { return hasSkill(SKILL_HUJIA); }
+bool hasJiuyuan() const { return hasSkill(SKILL_JIUYUAN); }
+bool hasJizhi() const { return hasSkill(SKILL_JIZHI); }
+bool hasQicai() const { return hasSkill(SKILL_QICAI); }
+bool isJieyin() const { return hasSkill(SKILL_JIEYIN); }
+bool hasXiaoji() const { return hasSkill(SKILL_XIAOJI); }
+bool isKeji() const { return hasSkill(SKILL_KEJI); }
+bool isJijiu() const { return hasSkill(SKILL_JIJIU); }
+bool isQingnang() const { return hasSkill(SKILL_QINGNANG); }
+bool isLijian() const { return hasSkill(SKILL_LIJIAN); }
+bool isBiyue() const { return hasSkill(SKILL_BIYUE); }
+bool hasYingzi() const { return hasSkill(SKILL_YINGZI); }
+bool isFanjian() const { return hasSkill(SKILL_FANJIAN); }
+bool isFemale() const { return hasSkill(SKILL_FEMALE); }
 // 势力（袁术【庸肆】统计场上存活势力数用）：0=群 1=魏 2=蜀 3=吴
 virtual int faction() const { return 0; }
 // —— 武将池 / AI 评估 ——

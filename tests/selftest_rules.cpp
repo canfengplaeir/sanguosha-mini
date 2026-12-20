@@ -969,7 +969,7 @@ void runVerifyRules(VerifyResult& vr) {
             vr.check(leakCount == 0, "v128 log sanitize: no identity-leaking words before settlement (leaks="
                      + to_string(leakCount) + ", first: " + firstLeak + ")");
         }
-        // (d) 快照 v4：保存/恢复 lordStance 与 omniscientAI；拒绝旧版本、越界 lordStance 与非法 omniscientAI 标志
+        // (d) 快照 v5：保存/恢复 lordStance 与 omniscientAI；拒绝旧版本（含 v4）、越界 lordStance 与非法 omniscientAI 标志
         {
             Game g(0x542);
             g.modePreset = true;
@@ -984,22 +984,28 @@ void runVerifyRules(VerifyResult& vr) {
             g.seatAt(2)->lordStance = 58;
             g.omniscientAI = true;
             string snap = g.saveSnapshot();
-            vr.check(snap.compare(0, 15, "SGS_SNAPSHOT 4\n") == 0, "v128 snapshot: header is SGS_SNAPSHOT 4");
+            vr.check(snap.compare(0, 15, "SGS_SNAPSHOT 5\n") == 0, "v128 snapshot: header is SGS_SNAPSHOT 5");
             Game g2(0);
             string err;
-            vr.check(g2.loadSnapshot(snap, &err), "v128 snapshot: v4 loads: " + err);
+            vr.check(g2.loadSnapshot(snap, &err), "v128 snapshot: v5 loads: " + err);
             vr.check(g2.omniscientAI, "v128 snapshot: omniscientAI restored");
             vr.check(g2.p2->lordStance == -37 && g2.seatAt(2)->lordStance == 58, "v128 snapshot: lordStance restored");
-            vr.check(g2.saveSnapshot() == snap, "v128 snapshot: v4 round-trip stable");
+            vr.check(g2.saveSnapshot() == snap, "v128 snapshot: v5 round-trip stable");
             string ierr;
             vr.check(g2.validateInvariants(&ierr), "v128 snapshot: loaded state invariants: " + ierr);
-            // 拒绝旧版本 v2
+            // 拒绝旧版本 v2 与 v4
             string v2 = snapshotSetVersion(snap, "2");
             Game g3(0);
             string err3;
             vr.check(!g3.loadSnapshot(v2, &err3), "v128 snapshot: rejects v2 snapshot");
             vr.check(err3.find("unsupported snapshot version: 2") != string::npos,
                      "v128 snapshot: v2 error message: " + err3);
+            string v4 = snapshotSetVersion(snap, "4");
+            Game g3b(0);
+            string err3b;
+            vr.check(!g3b.loadSnapshot(v4, &err3b), "v140 snapshot: rejects legacy v4 snapshot");
+            vr.check(err3b.find("unsupported snapshot version: 4") != string::npos,
+                     "v140 snapshot: v4 error message: " + err3b);
             // 拒绝越界 lordStance（v4 键值字段 lordStance=101）
             string bad = snapshotReplaceField(snap, "pflags", "lordStance", "101");
             vr.check(bad != snap, "v128 snapshot: pflags lordStance field located");

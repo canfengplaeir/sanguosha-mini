@@ -185,6 +185,44 @@ inline bool runGameCaptured(uint64_t gameSeed, int modeIdx, bool scriptPolicy,
     return ok;
 }
 
+// 零开销静默运行单局（v1.4.0）：不捕获输出文本（ScopedSilentOutput），仅返回是否成功与错误信息；
+// 失败时由调用方（runFuzz）再用 runGameCaptured 重跑一次获取完整 transcript 落盘。
+inline bool runGameSilent(uint64_t gameSeed, int modeIdx, bool scriptPolicy, string& error,
+                          std::vector<InputAction>* recordedOut = NULL) {
+    std::unique_ptr<ScriptedInput> scripted;
+    if (scriptPolicy) scripted.reset(new ScriptedInput(gameSeed));
+    std::unique_ptr<ScopedConsoleInput> inputGuard;
+    if (scripted) inputGuard.reset(new ScopedConsoleInput(scripted.get()));
+    ScopedSilentOutput silent;
+    bool ok = true;
+    try {
+        Game game(gameSeed);
+        game.modePreset = true;
+        game.setMode(ModeRegistry::get(modeIdx));
+        if (scripted) {
+            game.forceAllAI = false;
+            game.p1->isAI = false;
+            game.p2->isAI = true;
+        } else {
+            game.forceAllAI = true;
+            game.p1->isAI = true;
+            game.p2->isAI = true;
+        }
+        game.run();
+    } catch (const InvariantViolation& e) {
+        ok = false;
+        error = string("InvariantViolation: ") + e.what();
+    } catch (const std::exception& e) {
+        ok = false;
+        error = string("std::exception: ") + e.what();
+    } catch (...) {
+        ok = false;
+        error = "unknown exception";
+    }
+    if (recordedOut != NULL && scripted) *recordedOut = scripted->recorded();
+    return ok;
+}
+
 // 用录制/缩小后的动作序列重放单局
 inline bool replayActions(uint64_t gameSeed, int modeIdx, const std::vector<InputAction>& actions,
                    string& transcript, string& error) {
@@ -688,3 +726,4 @@ void runVerifyFaqRules(VerifyResult& vr);
 void runVerifyIdentity(VerifyResult& vr);
 void runVerifyAi(VerifyResult& vr);
 void runVerifyAudit(VerifyResult& vr);
+void runVerifyArch(VerifyResult& vr);

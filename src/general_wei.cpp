@@ -10,6 +10,7 @@ using namespace std;
 // 甄姬：倾国（黑色手牌当【闪】）+ 洛神（准备阶段判定，黑色则获得并可重复）
 class GeneralZhenJi : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_QINGGUO | SKILL_FEMALE); }
 virtual std::string name() const { return "甄姬"; }
 virtual int faction() const { return 1; }
 virtual int maxHp() const { return 3; }
@@ -17,8 +18,6 @@ virtual std::vector<std::string> skillNames() const { std::vector<std::string> v
 virtual std::string desc() const { return "倾国：你可以将一张黑色手牌当【闪】打出；洛神：准备阶段，你可以进行判定，若结果为黑色则获得此牌，然后可以重复此流程"; }
 virtual bool canActAsShan(const Card& c) const { return !c.red; }
 virtual std::string shanTag() const { return "倾国"; }
-virtual bool isQingguo() const { return true; }
-virtual bool isFemale() const { return true; }
 virtual int aiThreatMod() const { return -4; } // 倾国难杀，集火优先级略降
 virtual void onTurnStart(Player* self, Player* opponent);
 };
@@ -26,13 +25,12 @@ virtual void onTurnStart(Player* self, Player* opponent);
 // 郭嘉：天妒（判定牌生效后可获得）+ 遗计（每受 1 点伤害后摸两张牌，可将其中任意张交给他人）
 class GeneralGuoJia : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_TIANDU | SKILL_YIJI); }
 virtual std::string name() const { return "郭嘉"; }
 virtual int faction() const { return 1; }
 virtual int maxHp() const { return 3; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("天妒"); v.push_back("遗计"); return v; }
 virtual std::string desc() const { return "天妒：你的判定牌生效后，你可以获得之；遗计：你每受到 1 点伤害后，可以摸两张牌，然后将其中任意张交给其他角色"; }
-virtual bool hasTiandu() const { return true; }
-virtual bool hasYiji() const { return true; }
 virtual int aiThreatMod() const { return -5; } // 受伤反而摸牌，不宜优先打
 virtual void onDamaged(Player* victim, int damage, int elem);
 };
@@ -40,13 +38,12 @@ virtual void onDamaged(Player* victim, int damage, int elem);
 // 曹操：奸雄——受到伤害后，可以获得造成伤害的牌
 class GeneralCaoCao : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_JIANXIONG | SKILL_HUJIA); }
 virtual std::string name() const { return "曹操"; }
 virtual int faction() const { return 1; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("奸雄"); return v; }
 virtual std::string desc() const { return "奸雄：你受到伤害后，你可以获得造成伤害的牌"; }
-virtual bool isJianxiong() const { return true; }
-virtual bool hasHujia() const { return true; } // 主公技【护驾】
 virtual int aiThreatMod() const { return -4; } // 受伤能拿回伤害牌，不宜优先打
 virtual void onDamaged(Player* victim, int damage, int elem);
 };
@@ -54,12 +51,12 @@ virtual void onDamaged(Player* victim, int damage, int elem);
 // 张辽：突袭——摸牌阶段，你可以改为获得至多两名其他角色的各一张手牌（标准版：不摸牌，改偷牌）
 class GeneralZhangLiao : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_TUXI); }
 virtual std::string name() const { return "张辽"; }
 virtual int faction() const { return 1; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("突袭"); return v; }
 virtual std::string desc() const { return "突袭：摸牌阶段，你可以改为获得至多两名其他角色的各一张手牌（标准版：改为不摸牌）"; }
-virtual bool isTuxi() const { return true; }
 virtual int aiThreatMod() const { return 5; } // 每回合削弱敌方手牌，优先压制
 virtual bool onDrawPhase(Player* self, Player* opponent);
 };
@@ -67,12 +64,12 @@ virtual bool onDrawPhase(Player* self, Player* opponent);
 // 夏侯惇：刚烈——每当你受到伤害后，你可以进行判定：若结果不为红桃，则伤害来源选择弃置两张手牌或受到你造成的 1 点伤害
 class GeneralXiahouDun : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_GANGLIE); }
 virtual std::string name() const { return "夏侯惇"; }
 virtual int faction() const { return 1; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("刚烈"); return v; }
 virtual std::string desc() const { return "刚烈：每当你受到伤害后，你可以进行判定：若结果不为红桃，则伤害来源选择一项：弃置两张手牌，或受到你造成的 1 点伤害"; }
-virtual bool isGanglie() const { return true; }
 virtual int aiThreatMod() const { return -3; } // 受伤会反制伤害来源，进攻优先级略降
 virtual void onDamaged(Player* victim, int damage, int elem);
 };
@@ -80,13 +77,12 @@ virtual void onDamaged(Player* victim, int damage, int elem);
 // 司马懿：反馈（受到伤害后可获得伤害来源的一张牌）+ 鬼才（判定牌生效前可打出一张手牌代替之）
 class GeneralSimaYi : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_FANKUI | SKILL_GUICAI); }
 virtual std::string name() const { return "司马懿"; }
 virtual int faction() const { return 1; }
 virtual int maxHp() const { return 3; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("反馈"); v.push_back("鬼才"); return v; }
 virtual std::string desc() const { return "反馈：每当你受到伤害后，你可以获得伤害来源的一张牌；鬼才：在任意角色的判定牌生效前，你可以打出一张手牌代替之"; }
-virtual bool isFankui() const { return true; }
-virtual bool isGuicai() const { return true; }
 virtual int aiThreatMod() const { return -2; } // 被打会反拿一张牌，且能改判
 virtual void onDamaged(Player* victim, int damage, int elem);
 };
@@ -94,12 +90,12 @@ virtual void onDamaged(Player* victim, int damage, int elem);
 // 许褚：裸衣——摸牌阶段摸牌时，你可以少摸一张牌：若如此做，本回合你使用【杀】和【决斗】造成的伤害+1
 class GeneralXuChu : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_LUOYI); }
 virtual std::string name() const { return "许褚"; }
 virtual int faction() const { return 1; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("裸衣"); return v; }
 virtual std::string desc() const { return "裸衣：摸牌阶段摸牌时，你可以少摸一张牌；若如此做，你于此回合内使用【杀】或【决斗】造成的伤害+1"; }
-virtual bool isLuoyi() const { return true; }
 virtual int aiThreatMod() const { return 2; } // 裸衣爆发，伤害+1 威胁大
 virtual bool onDrawPhase(Player* self, Player* opponent);
 };

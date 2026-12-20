@@ -35,7 +35,95 @@ enum { SUIT_SPADE = 0, SUIT_HEART = 1, SUIT_CLUB = 2, SUIT_DIAMOND = 3 };
 enum { ELEM_NONE = 0, ELEM_FIRE = 1, ELEM_THUNDER = 2 };
 // ==================== 牌型总数 ====================
 // 牌型顺序严格对应 enum CardType，共 41 种（含军争篇新增牌与 7 种坐骑）
-inline const int CARD_TYPE_COUNT = 41;
+inline constexpr int CARD_TYPE_COUNT = 41;
+
+// ==================== 声明式卡牌元数据表（v1.4.0） ====================
+// 牌名、分类、武器射程/评分、防具评分、锦囊距离与响应牌属性统一收口为一张 constexpr 表，
+// 取代此前分散在 card.h / game_core.cpp 的 10 余个 switch，新增卡牌只需在此登记一行。
+enum CardCategory {
+    CAT_BASIC,        // 基本牌（杀/闪/桃/酒）
+    CAT_TRICK,        // 即时锦囊
+    CAT_DELAY_TRICK,  // 延时锦囊（乐不思蜀/兵粮寸断/闪电）
+    CAT_WEAPON,       // 武器
+    CAT_ARMOR,        // 防具
+    CAT_OFF_MOUNT,    // 进攻马（-1）
+    CAT_DEF_MOUNT     // 防御马（+1）
+};
+struct CardMeta {
+    const char* name;       // 牌名（【杀】的属性变体由 cardNameOf 特判）
+    CardCategory category;  // 分类（互斥且覆盖全部牌型）
+    int weaponRange;        // 武器攻击范围（非武器为 0）
+    int weaponRank;         // 武器 AI 强弱评分（非武器为 0）
+    int armorRank;          // 防具 AI 强弱评分（非防具为 0）
+    int trickRange;         // 使用距离限制（0=无限制；顺手牵羊/兵粮寸断=1）
+    bool isResponse;        // 是否响应牌（闪/无懈可击）
+};
+inline constexpr CardMeta CARD_META[] = {
+    // 牌型顺序严格对应 enum CardType（0..40）
+    { "杀",           CAT_BASIC,       0, 0, 0, 0, false }, // 0  CARD_SHA
+    { "闪",           CAT_BASIC,       0, 0, 0, 0, true  }, // 1  CARD_SHAN
+    { "桃",           CAT_BASIC,       0, 0, 0, 0, false }, // 2  CARD_TAO
+    { "决斗",         CAT_TRICK,       0, 0, 0, 0, false }, // 3  CARD_JU_DUEL
+    { "无中生有",     CAT_TRICK,       0, 0, 0, 0, false }, // 4  CARD_WUZHONGSHENGYOU
+    { "过河拆桥",     CAT_TRICK,       0, 0, 0, 0, false }, // 5  CARD_GUOHECHAIQIAO
+    { "酒",           CAT_BASIC,       0, 0, 0, 0, false }, // 6  CARD_JIU
+    { "乐不思蜀",     CAT_DELAY_TRICK, 0, 0, 0, 0, false }, // 7  CARD_LEBUSISHU
+    { "兵粮寸断",     CAT_DELAY_TRICK, 0, 0, 0, 1, false }, // 8  CARD_BINGLIANGCUNDUAN
+    { "南蛮入侵",     CAT_TRICK,       0, 0, 0, 0, false }, // 9  CARD_NANMANRUQIN
+    { "万箭齐发",     CAT_TRICK,       0, 0, 0, 0, false }, // 10 CARD_WANJIANQIFA
+    { "无懈可击",     CAT_TRICK,       0, 0, 0, 0, true  }, // 11 CARD_WUXIE
+    { "闪电",         CAT_DELAY_TRICK, 0, 0, 0, 0, false }, // 12 CARD_SHANDIAN
+    { "顺手牵羊",     CAT_TRICK,       0, 0, 0, 1, false }, // 13 CARD_SHUNSHOU
+    { "诸葛连弩",     CAT_WEAPON,      1, 8, 0, 0, false }, // 14 CARD_ZHUGE_LIANNU
+    { "贯石斧",       CAT_WEAPON,      3, 6, 0, 0, false }, // 15 CARD_GUANSHI_FU
+    { "青龙偃月刀",   CAT_WEAPON,      3, 5, 0, 0, false }, // 16 CARD_QINGLONG_DAO
+    { "丈八蛇矛",     CAT_WEAPON,      3, 4, 0, 0, false }, // 17 CARD_ZHANGBA_MAO
+    { "寒冰剑",       CAT_WEAPON,      2, 1, 0, 0, false }, // 18 CARD_HANBING_JIAN
+    { "古锭刀",       CAT_WEAPON,      1, 7, 0, 0, false }, // 19 CARD_GUDING_DAO
+    { "八卦阵",       CAT_ARMOR,       0, 0, 2, 0, false }, // 20 CARD_BAGUA_ZHEN
+    { "仁王盾",       CAT_ARMOR,       0, 0, 3, 0, false }, // 21 CARD_RENWANG_DUN
+    { "白银狮子",     CAT_ARMOR,       0, 0, 1, 0, false }, // 22 CARD_BAIYIN_SHI
+    { "桃园结义",     CAT_TRICK,       0, 0, 0, 0, false }, // 23 CARD_TAOYUAN
+    { "五谷丰登",     CAT_TRICK,       0, 0, 0, 0, false }, // 24 CARD_WUGU
+    { "借刀杀人",     CAT_TRICK,       0, 0, 0, 0, false }, // 25 CARD_JIEDAO
+    { "火攻",         CAT_TRICK,       0, 0, 0, 0, false }, // 26 CARD_HUOGONG
+    { "铁索连环",     CAT_TRICK,       0, 0, 0, 0, false }, // 27 CARD_TIESUO
+    { "雌雄双股剑",   CAT_WEAPON,      2, 3, 0, 0, false }, // 28 CARD_CIXIONG
+    { "青釭剑",       CAT_WEAPON,      2, 6, 0, 0, false }, // 29 CARD_QINGGANG
+    { "方天画戟",     CAT_WEAPON,      4, 2, 0, 0, false }, // 30 CARD_FANGTIAN
+    { "麒麟弓",       CAT_WEAPON,      5, 3, 0, 0, false }, // 31 CARD_QILIN
+    { "朱雀羽扇",     CAT_WEAPON,      4, 5, 0, 0, false }, // 32 CARD_ZHUQUE
+    { "藤甲",         CAT_ARMOR,       0, 0, 4, 0, false }, // 33 CARD_TENGJIA
+    { "赤兔",         CAT_OFF_MOUNT,   0, 0, 0, 0, false }, // 34 CARD_CHITU
+    { "大宛",         CAT_OFF_MOUNT,   0, 0, 0, 0, false }, // 35 CARD_DAWAN
+    { "紫骍",         CAT_OFF_MOUNT,   0, 0, 0, 0, false }, // 36 CARD_ZIXING
+    { "绝影",         CAT_DEF_MOUNT,   0, 0, 0, 0, false }, // 37 CARD_JUEYING
+    { "的卢",         CAT_DEF_MOUNT,   0, 0, 0, 0, false }, // 38 CARD_DILU
+    { "爪黄飞电",     CAT_DEF_MOUNT,   0, 0, 0, 0, false }, // 39 CARD_ZHUAHUANG
+    { "骅骝",         CAT_DEF_MOUNT,   0, 0, 0, 0, false }  // 40 CARD_HUALIU
+};
+inline constexpr int CARD_META_COUNT = (int)(sizeof(CARD_META) / sizeof(CARD_META[0]));
+static_assert(CARD_META_COUNT == CARD_TYPE_COUNT, "CARD_META must have exactly one entry per CardType");
+static_assert(CARD_META[CARD_SHA].category == CAT_BASIC, "SHA must be basic");
+static_assert(CARD_META[CARD_SHAN].isResponse && CARD_META[CARD_SHAN].category == CAT_BASIC, "SHAN must be basic response");
+static_assert(CARD_META[CARD_WUXIE].isResponse && CARD_META[CARD_WUXIE].category == CAT_TRICK, "WUXIE must be trick response");
+static_assert(CARD_META[CARD_LEBUSISHU].category == CAT_DELAY_TRICK && CARD_META[CARD_BINGLIANGCUNDUAN].trickRange == 1
+              && CARD_META[CARD_SHANDIAN].category == CAT_DELAY_TRICK, "delay tricks / trick range");
+static_assert(CARD_META[CARD_SHUNSHOU].trickRange == 1 && CARD_META[CARD_HUOGONG].trickRange == 0, "trick range");
+static_assert(CARD_META[CARD_ZHUGE_LIANNU].category == CAT_WEAPON && CARD_META[CARD_ZHUGE_LIANNU].weaponRange == 1
+              && CARD_META[CARD_ZHUGE_LIANNU].weaponRank == 8, "liannu meta");
+static_assert(CARD_META[CARD_FANGTIAN].weaponRange == 4 && CARD_META[CARD_QILIN].weaponRange == 5
+              && CARD_META[CARD_HANBING_JIAN].weaponRange == 2 && CARD_META[CARD_ZHUQUE].weaponRange == 4, "weapon ranges");
+static_assert(CARD_META[CARD_TENGJIA].armorRank == 4 && CARD_META[CARD_RENWANG_DUN].armorRank == 3
+              && CARD_META[CARD_BAGUA_ZHEN].armorRank == 2 && CARD_META[CARD_BAIYIN_SHI].armorRank == 1, "armor ranks");
+static_assert(CARD_META[CARD_CHITU].category == CAT_OFF_MOUNT && CARD_META[CARD_HUALIU].category == CAT_DEF_MOUNT, "mount categories");
+static_assert(CARD_META[CARD_TYPE_COUNT - 1].category == CAT_DEF_MOUNT, "last card must be HUALIU");
+
+inline const CardMeta& cardMetaOf(CardType t) {
+    int idx = (int)t;
+    if (idx < 0 || idx >= CARD_TYPE_COUNT) idx = 0;
+    return CARD_META[idx];
+}
 
 // ==================== 军争篇官方牌堆（坐骑除外）====================
 // 标准版104张 + EX4张 + 军争篇52张 = 官方160张；本局不使用7张坐骑 → 153张。
@@ -130,101 +218,25 @@ return n;
 
 // ==================== 牌名 / 花色 / 点数显示 ====================
 inline std::string cardNameOf(CardType t, int attr) {
-switch (t) {
-case CARD_SHA:
+if (t == CARD_SHA) {
 if (attr == ELEM_FIRE) return "火杀";
 if (attr == ELEM_THUNDER) return "雷杀";
 return "杀";
-case CARD_SHAN: return "闪";
-case CARD_TAO: return "桃";
-case CARD_JU_DUEL: return "决斗";
-case CARD_WUZHONGSHENGYOU: return "无中生有";
-case CARD_GUOHECHAIQIAO: return "过河拆桥";
-case CARD_JIU: return "酒";
-case CARD_LEBUSISHU: return "乐不思蜀";
-case CARD_BINGLIANGCUNDUAN: return "兵粮寸断";
-case CARD_NANMANRUQIN: return "南蛮入侵";
-case CARD_WANJIANQIFA: return "万箭齐发";
-case CARD_WUXIE: return "无懈可击";
-case CARD_SHANDIAN: return "闪电";
-case CARD_SHUNSHOU: return "顺手牵羊";
-case CARD_ZHUGE_LIANNU: return "诸葛连弩";
-case CARD_GUANSHI_FU: return "贯石斧";
-case CARD_QINGLONG_DAO: return "青龙偃月刀";
-case CARD_ZHANGBA_MAO: return "丈八蛇矛";
-case CARD_HANBING_JIAN: return "寒冰剑";
-case CARD_GUDING_DAO: return "古锭刀";
-case CARD_BAGUA_ZHEN: return "八卦阵";
-case CARD_RENWANG_DUN: return "仁王盾";
-case CARD_BAIYIN_SHI: return "白银狮子";
-case CARD_TAOYUAN: return "桃园结义";
-case CARD_WUGU: return "五谷丰登";
-case CARD_JIEDAO: return "借刀杀人";
-case CARD_HUOGONG: return "火攻";
-case CARD_TIESUO: return "铁索连环";
-case CARD_CIXIONG: return "雌雄双股剑";
-case CARD_QINGGANG: return "青釭剑";
-case CARD_FANGTIAN: return "方天画戟";
-case CARD_QILIN: return "麒麟弓";
-case CARD_ZHUQUE: return "朱雀羽扇";
-case CARD_TENGJIA: return "藤甲";
-case CARD_CHITU: return "赤兔";
-case CARD_DAWAN: return "大宛";
-case CARD_ZIXING: return "紫骍";
-case CARD_JUEYING: return "绝影";
-case CARD_DILU: return "的卢";
-case CARD_ZHUAHUANG: return "爪黄飞电";
-case CARD_HUALIU: return "骅骝";
 }
-return "未知牌";
+return cardMetaOf(t).name;
 }
 
-// 装备分类与强弱（AI 换装用）
-inline bool isWeaponCard(CardType t) {
-return t == CARD_ZHUGE_LIANNU || t == CARD_GUANSHI_FU || t == CARD_QINGLONG_DAO ||
-t == CARD_ZHANGBA_MAO || t == CARD_HANBING_JIAN || t == CARD_GUDING_DAO ||
-t == CARD_CIXIONG || t == CARD_QINGGANG || t == CARD_FANGTIAN ||
-t == CARD_QILIN || t == CARD_ZHUQUE;
-}
-inline bool isArmorCard(CardType t) {
-return t == CARD_BAGUA_ZHEN || t == CARD_RENWANG_DUN || t == CARD_BAIYIN_SHI ||
-t == CARD_TENGJIA;
-}
+// 装备分类与强弱（AI 换装用）—— 全部直接查声明式 CARD_META
+inline bool isWeaponCard(CardType t) { return cardMetaOf(t).category == CAT_WEAPON; }
+inline bool isArmorCard(CardType t) { return cardMetaOf(t).category == CAT_ARMOR; }
 // 坐骑：进攻马（-1，距离 -1）/ 防御马（+1，他人计算与你的距离 +1）
-inline bool isOffMountCard(CardType t) {
-return t == CARD_CHITU || t == CARD_DAWAN || t == CARD_ZIXING;
-}
-inline bool isDefMountCard(CardType t) {
-return t == CARD_JUEYING || t == CARD_DILU || t == CARD_ZHUAHUANG || t == CARD_HUALIU;
-}
+inline bool isOffMountCard(CardType t) { return cardMetaOf(t).category == CAT_OFF_MOUNT; }
+inline bool isDefMountCard(CardType t) { return cardMetaOf(t).category == CAT_DEF_MOUNT; }
 inline bool isMountCard(CardType t) { return isOffMountCard(t) || isDefMountCard(t); }
 inline int mountDistMod(CardType t) { return isOffMountCard(t) ? -1 : (isDefMountCard(t) ? 1 : 0); }
 inline bool isEquipCard(CardType t) { return isWeaponCard(t) || isArmorCard(t) || isMountCard(t); }
-inline int weaponRank(CardType t) {
-switch (t) {
-case CARD_ZHUGE_LIANNU: return 8;
-case CARD_GUDING_DAO: return 7;
-case CARD_GUANSHI_FU: return 6;
-case CARD_QINGGANG: return 6;
-case CARD_QINGLONG_DAO: return 5;
-case CARD_ZHUQUE: return 5;
-case CARD_ZHANGBA_MAO: return 4;
-case CARD_CIXIONG: return 3;
-case CARD_QILIN: return 3;
-case CARD_FANGTIAN: return 2;
-case CARD_HANBING_JIAN: return 1;
-default: return 0;
-}
-}
-inline int armorRank(CardType t) {
-switch (t) {
-case CARD_TENGJIA: return 4;
-case CARD_RENWANG_DUN: return 3;
-case CARD_BAGUA_ZHEN: return 2;
-case CARD_BAIYIN_SHI: return 1;
-default: return 0;
-}
-}
+inline int weaponRank(CardType t) { return cardMetaOf(t).weaponRank; }
+inline int armorRank(CardType t) { return cardMetaOf(t).armorRank; }
 
 struct Card {
 CardType type;
@@ -262,11 +274,9 @@ if (a.uid > 0 && b.uid > 0) return a.uid == b.uid;
 return a.type == b.type && a.suit == b.suit && a.point == b.point;
 }
 // 牌型分类辅助（避免在多处重复拼写条件导致口径不一致）
-inline bool isResponseCardType(CardType t) { return t == CARD_SHAN || t == CARD_WUXIE; }
-inline bool isBasicCardType(CardType t) { return t == CARD_SHA || t == CARD_TAO || t == CARD_JIU; }
-inline bool isDelayTrickCard(CardType t) {
-return t == CARD_LEBUSISHU || t == CARD_BINGLIANGCUNDUAN || t == CARD_SHANDIAN;
-}
+inline bool isResponseCardType(CardType t) { return cardMetaOf(t).isResponse; }
+inline bool isBasicCardType(CardType t) { return cardMetaOf(t).category == CAT_BASIC; }
+inline bool isDelayTrickCard(CardType t) { return cardMetaOf(t).category == CAT_DELAY_TRICK; }
 // ==================== 花色 / 点数显示辅助 ====================
 inline std::string suitText(int su) {
 static const char* txt[4] = {"黑桃", "红桃", "梅花", "方块"};
@@ -295,22 +305,11 @@ r += pointText(c.point);
 return r;
 }
 // ==================== UI 辅助 ====================
-// 武器攻击范围（官方数值）：距离 ≤ 攻击范围才能使用【杀】
+// 武器攻击范围（官方数值）：距离 ≤ 攻击范围才能使用【杀】（非武器或非法值按默认 1）
 inline int weaponRangeOf(int weaponType) {
-switch (weaponType) {
-case CARD_ZHUGE_LIANNU: return 1;
-case CARD_GUDING_DAO: return 1;
-case CARD_CIXIONG: return 2;
-case CARD_HANBING_JIAN: return 2;
-case CARD_QINGGANG: return 2;
-case CARD_GUANSHI_FU: return 3;
-case CARD_QINGLONG_DAO: return 3;
-case CARD_ZHANGBA_MAO: return 3;
-case CARD_FANGTIAN: return 4;
-case CARD_ZHUQUE: return 4;
-case CARD_QILIN: return 5;
-default: return 1;
-}
+if (weaponType < 0 || weaponType >= CARD_TYPE_COUNT) return 1;
+int r = CARD_META[weaponType].weaponRange;
+return r > 0 ? r : 1;
 }
 // 体力条：● 实心=当前体力，○ 空心=已损失体力
 inline std::string hpBar(int hp, int maxHp) {

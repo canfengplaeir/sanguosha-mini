@@ -1,6 +1,7 @@
 #include "game.h"
 #include "console.h"
 #include "ai.h"
+#include "controller.h"
 using namespace std;
 
 bool Game::resolveWuxie(Player* target, CardType currentCardType) {
@@ -30,7 +31,7 @@ if (currentCheck->isDead) { ++passCount; continue; }
 if (currentCheck->findCard(CARD_WUXIE) == -1) { ++passCount; continue; }
 bool usedWuxie = false;
 if (currentCheck->isAI) {
-bool shouldUseWuxie = aiShouldUseWuxie(currentCheck, target, currentCardType, isNegated);
+bool shouldUseWuxie = controllerFor(currentCheck).decideWuxie(*this, currentCheck, target, currentCardType, isNegated);
 if (shouldUseWuxie) {
 cout << "  AI " << currentCheck->name << " 打出了【无懈可击】！" << endl;
 int wi = currentCheck->findCard(CARD_WUXIE);

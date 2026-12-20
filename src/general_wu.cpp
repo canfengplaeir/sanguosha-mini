@@ -10,13 +10,12 @@ using namespace std;
 // 孙权：制衡——出牌阶段限一次，弃置任意张手牌，然后摸等量的牌（快捷键 c）
 class GeneralSunQuan : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_ZHIHENG | SKILL_JIUYUAN); }
 virtual std::string name() const { return "孙权"; }
 virtual int faction() const { return 3; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("制衡"); return v; }
 virtual std::string desc() const { return "制衡：出牌阶段限一次，你可以弃置任意张牌（手牌或装备区），然后摸等量的牌（快捷键 c）"; }
-virtual bool isZhiheng() const { return true; }
-virtual bool hasJiuyuan() const { return true; } // 主公技【救援】
 virtual int aiThreatMod() const { return 6; } // 制衡过牌，持续威胁高
 virtual std::string activeSkillKey() const { return "c"; }
 virtual std::string activeSkillName() const { return "制衡"; }
@@ -26,12 +25,12 @@ virtual bool useActiveSkill(Player* self, Player* opponent, Game* g);
 // 甘宁：奇袭——可以将一张黑色手牌当【过河拆桥】使用（快捷键 q）
 class GeneralGanNing : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_QIXI); }
 virtual std::string name() const { return "甘宁"; }
 virtual int faction() const { return 3; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("奇袭"); return v; }
 virtual std::string desc() const { return "奇袭：你可以将一张黑色牌（手牌或装备区）当【过河拆桥】使用（快捷键 q）"; }
-virtual bool isQixi() const { return true; }
 virtual int aiThreatMod() const { return 4; } // 奇袭持续拆牌
 virtual std::string activeSkillKey() const { return "q"; }
 virtual std::string activeSkillName() const { return "奇袭"; }
@@ -41,12 +40,12 @@ virtual bool useActiveSkill(Player* self, Player* opponent, Game* g);
 // 黄盖：苦肉——出牌阶段，失去 1 点体力，然后摸两张牌（可多次，快捷键 k）
 class GeneralHuangGai : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_KUROU); }
 virtual std::string name() const { return "黄盖"; }
 virtual int faction() const { return 3; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("苦肉"); return v; }
 virtual std::string desc() const { return "苦肉：出牌阶段，你可以失去 1 点体力，然后摸两张牌（可多次，快捷键 k）"; }
-virtual bool isKurou() const { return true; }
 virtual int aiThreatMod() const { return 6; } // 苦肉爆发，优先压制
 virtual std::string activeSkillKey() const { return "k"; }
 virtual std::string activeSkillName() const { return "苦肉"; }
@@ -56,13 +55,12 @@ virtual bool useActiveSkill(Player* self, Player* opponent, Game* g);
 // 陆逊：谦逊（锁定技：不能成为【顺手牵羊】和【乐不思蜀】的目标）+ 连营（失去最后的手牌时摸一张牌）
 class GeneralLuXun : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_QIANXUN | SKILL_LIANYING); }
 virtual std::string name() const { return "陆逊"; }
 virtual int faction() const { return 3; }
 virtual int maxHp() const { return 3; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("谦逊"); v.push_back("连营"); return v; }
 virtual std::string desc() const { return "谦逊（锁定技）：你不能成为【顺手牵羊】和【乐不思蜀】的目标；连营：当你失去最后的手牌时，你可以摸一张牌"; }
-virtual bool hasQianxun() const { return true; }
-virtual bool hasLianying() const { return true; }
 virtual int aiThreatMod() const { return 2; } // 越打牌越多、不受顺手/乐限制
 virtual void onLoseLastHandCard(Player* self);
 };
@@ -70,14 +68,12 @@ virtual void onLoseLastHandCard(Player* self);
 // 大乔：国色（方块手牌当【乐不思蜀】使用）+ 流离（成为【杀】目标时可弃一张牌转移给攻击范围内另一名角色）
 class GeneralDaQiao : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_GUOSE | SKILL_LIULI | SKILL_FEMALE); }
 virtual std::string name() const { return "大乔"; }
 virtual int faction() const { return 3; }
 virtual int maxHp() const { return 3; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("国色"); v.push_back("流离"); return v; }
 virtual std::string desc() const { return "国色：你可以将一张方块牌（手牌或装备区）当【乐不思蜀】使用（快捷键 g）；流离：当你成为【杀】的目标时，你可以弃置一张牌，将此【杀】转移给你攻击范围内的一名其他角色（不能是此【杀】的使用者）"; }
-virtual bool hasGuose() const { return true; }
-virtual bool hasLiuli() const { return true; }
-virtual bool isFemale() const { return true; }
 virtual int aiThreatMod() const { return -1; } // 流离难杀，集火优先级略降
 virtual std::string activeSkillKey() const { return "g"; }
 virtual std::string activeSkillName() const { return "国色"; }
@@ -87,14 +83,12 @@ virtual bool useActiveSkill(Player* self, Player* opponent, Game* g);
 // 孙尚香：结姻（出牌阶段限一次，弃两张手牌令一名已受伤的男性角色与自己各回复1点体力）+ 枭姬（失去装备区里的牌后摸两张牌）
 class GeneralSunShangXiang : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_JIEYIN | SKILL_XIAOJI | SKILL_FEMALE); }
 virtual std::string name() const { return "孙尚香"; }
 virtual int faction() const { return 3; }
 virtual int maxHp() const { return 3; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("结姻"); v.push_back("枭姬"); return v; }
 virtual std::string desc() const { return "结姻：出牌阶段限一次，你可以弃置两张手牌并选择一名已受伤的男性角色，你与其各回复1点体力（快捷键 j）；枭姬：当你失去装备区里的一张牌后，你可以摸两张牌"; }
-virtual bool isJieyin() const { return true; }
-virtual bool hasXiaoji() const { return true; }
-virtual bool isFemale() const { return true; }
 virtual int aiThreatMod() const { return 1; }
 virtual std::string activeSkillKey() const { return "j"; }
 virtual std::string activeSkillName() const { return "结姻"; }
@@ -104,12 +98,12 @@ virtual bool useActiveSkill(Player* self, Player* opponent, Game* g);
 // 吕蒙：克己（若未于出牌阶段内使用或打出过【杀】，可以跳过弃牌阶段）
 class GeneralLvMeng : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_KEJI); }
 virtual std::string name() const { return "吕蒙"; }
 virtual int faction() const { return 3; }
 virtual int maxHp() const { return 4; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("克己"); return v; }
 virtual std::string desc() const { return "克己：若你未于出牌阶段内使用或打出过【杀】，你可以跳过弃牌阶段"; }
-virtual bool isKeji() const { return true; }
 virtual int aiThreatMod() const { return 2; } // 蓄牌型武将
 };
 
@@ -117,13 +111,12 @@ virtual int aiThreatMod() const { return 2; } // 蓄牌型武将
 // 然后该角色获得你的一张手牌并展示之，若此牌与所选花色不吻合，则你对其造成 1 点伤害）
 class GeneralZhouYu : public StandardGeneral {
 public:
+virtual std::uint64_t skillFlags() const override { return (std::uint64_t)(SKILL_YINGZI | SKILL_FANJIAN); }
 virtual std::string name() const { return "周瑜"; }
 virtual int faction() const { return 3; } // 吴
 virtual int maxHp() const { return 3; }
 virtual std::vector<std::string> skillNames() const { std::vector<std::string> v; v.push_back("英姿"); v.push_back("反间"); return v; }
 virtual std::string desc() const { return "英姿：摸牌阶段，你可以额外摸一张牌；反间：出牌阶段限一次，你可以令一名其他角色选择一种花色，然后该角色获得你的一张手牌并展示之，若此牌与所选花色不吻合，则你对其造成 1 点伤害（快捷键 f）"; }
-virtual bool hasYingzi() const { return true; }
-virtual bool isFanjian() const { return true; }
 virtual int aiThreatMod() const { return 2; }
 virtual std::string activeSkillKey() const { return "f"; }
 virtual std::string activeSkillName() const { return "反间"; }

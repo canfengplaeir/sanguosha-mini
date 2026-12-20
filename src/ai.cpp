@@ -1,7 +1,9 @@
 #include "game.h"
 #include "console.h"
 #include "ai.h"
+#include "ai_view.h"
 #include <cmath>
+#include <cstdint>
 using namespace std;
 
 // AI 判断对目标使用拆/顺是否划算：对方只剩残血【白银狮子】时，拆掉反而帮其回血
@@ -34,14 +36,14 @@ bool aiWorthDisrupting(Player* target, bool toThief, Player* thief) {
 // 【AI 优化】AI 的【无懈可击】决策：严格基于公开信念（aiIsAlly/aiIsFoe），按“是否希望该锦囊对 target 生效”的极性确定性判断：
 // · asCounter=false（当前尚未被抵消，锦囊将对 target 生效）：仅当希望阻止它生效时出无懈；
 // · asCounter=true（当前已被抵消，锦囊将不生效）：仅当希望救回它令其生效时出反无懈。
-bool Game::aiShouldUseWuxie(Player* self, Player* target, CardType t, bool asCounter) {
+bool Game::aiShouldUseWuxieImpl(Player* self, Player* target, CardType t, bool asCounter, bool holdLastForJudge) {
 Player* other = otherPlayer(self);
 bool aimAtSelf = (target == self);
 bool aimAtAlly = (target != NULL && !aimAtSelf && aiIsAlly(self, target));
 bool aimFriendly = (aimAtSelf || aimAtAlly);
 // 自己判定区已挂【乐不思蜀】/【兵粮寸断】且手里仅剩最后一张【无懈可击】：优先留给自己的关键判定
 bool ownJudgeThreat = self->hasJudgeCard(CARD_LEBUSISHU) || self->hasJudgeCard(CARD_BINGLIANGCUNDUAN);
-bool lastWuxieForOwnJudge = (self->countCard(CARD_WUXIE) <= 1) && ownJudgeThreat;
+bool lastWuxieForOwnJudge = holdLastForJudge && (self->countCard(CARD_WUXIE) <= 1) && ownJudgeThreat;
 Card cardInfo(t);
 auto logDecision = [&](const char* why) {
 cout << "AI 决策(无懈)：" << self->name << " 对【" << cardInfo.name << "】" << why << endl;
@@ -205,6 +207,37 @@ return true;
 return false;
 }
 
+// 难度分派（v1.4.0）：
+// · AI_TACTICAL：完整策略（含己方判定区威胁时保留最后一张无懈等全深度留牌）；
+// · AI_STANDARD：与高手同源但关闭“最后一张无懈留防自己判定区”的深度留牌；
+// · AI_CASUAL：仅做基础极性判断（对友方/自己有害锦囊就无懈，对敌方被反无懈的有害锦囊才反制）。
+bool Game::aiShouldUseWuxieTactical(Player* self, Player* target, CardType t, bool asCounter) {
+return aiShouldUseWuxieImpl(self, target, t, asCounter, true);
+}
+bool Game::aiShouldUseWuxieStandard(Player* self, Player* target, CardType t, bool asCounter) {
+return aiShouldUseWuxieImpl(self, target, t, asCounter, false);
+}
+bool Game::aiShouldUseWuxieCasual(Player* self, Player* target, CardType t, bool asCounter) {
+if (self == NULL || target == NULL) return false;
+bool aimFriendly = (target == self) || aiIsAlly(self, target);
+bool harmful = (t == CARD_LEBUSISHU || t == CARD_BINGLIANGCUNDUAN || t == CARD_SHANDIAN
+|| t == CARD_JU_DUEL || t == CARD_NANMANRUQIN || t == CARD_WANJIANQIFA
+|| t == CARD_HUOGONG || t == CARD_SHUNSHOU || t == CARD_GUOHECHAIQIAO || t == CARD_JIEDAO);
+if (aimFriendly) {
+if (!asCounter && harmful) return true;
+return false;
+}
+if (asCounter && harmful && currentTurnPlayer != NULL
+&& (currentTurnPlayer == self || aiIsAlly(self, currentTurnPlayer))) return true;
+return false;
+}
+bool Game::aiShouldUseWuxie(Player* self, Player* target, CardType t, bool asCounter) {
+if (self == NULL) return false;
+if (self->aiDifficulty == AI_CASUAL) return aiShouldUseWuxieCasual(self, target, t, asCounter);
+if (self->aiDifficulty == AI_STANDARD) return aiShouldUseWuxieStandard(self, target, t, asCounter);
+return aiShouldUseWuxieTactical(self, target, t, asCounter);
+}
+
 // ==================== 全局记牌估算 ====================
 // 估算对手手里握有某种牌的概率(0~100)，使用全局牌账而不是单回合衰减：
 // 1) 总过牌量 D = 对手累计摸牌 totalDrawn + 顺手等获得 gainedCount
@@ -275,14 +308,17 @@ return c;
 // 【AI 优化】明牌记忆：统计 self 确定知道在对手手里的牌（self->knownOppHand）
 // 返回其中 type==need 的张数；knownTotal 输出已知手牌总数
 int Game::knownOppCount(Player* self, CardType need, int &knownTotal, Player* about) {
+PublicGameView view(this, self);
+int aboutSeat = (about != NULL) ? view.seatOfPlayer(about) : -1;
 knownTotal = 0;
 int hit = 0;
-for (size_t i = 0; i < self->knownOppHand.size(); ++i) {
+const std::vector<Card>& kh = view.knownOppHand();
+for (size_t i = 0; i < kh.size(); ++i) {
 // 多人模式：只统计“确实在 about 手里”的明牌（牌主未知的历史记录按通用处理）
-if (about != NULL && i < self->knownOppOwner.size() && self->knownOppOwner[i] != NULL
-&& self->knownOppOwner[i] != about) continue;
+int ownerSeat = view.knownOppOwnerSeat(i);
+if (about != NULL && ownerSeat >= 0 && ownerSeat != aboutSeat) continue;
 knownTotal++;
-if (self->knownOppHand[i].type == need) ++hit;
+if (kh[i].type == need) ++hit;
 }
 return hit;
 }
@@ -340,21 +376,25 @@ return (int)(prob * 100.0);
 int Game::estimateRedCardProb(Player* observer, Player* target) {
     if (target == NULL || target->isDead) return 0;
     if (observer == target) return hasRedHandCard(target) ? 100 : 0;
-    if ((target->hasWeapon() && target->weapon->red)
-        || (target->hasArmor() && target->armor->red)
-        || (target->hasOffMount() && target->offMount->red)
-        || (target->hasDefMount() && target->defMount->red)) {
+    PublicGameView view(this, observer);
+    int tSeat = view.seatOfPlayer(target);
+    PublicPlayerView tv = view.playerBySeat(tSeat);
+    if ((tv.weapon && tv.weapon->red)
+        || (tv.armor && tv.armor->red)
+        || (tv.offMount && tv.offMount->red)
+        || (tv.defMount && tv.defMount->red)) {
         return 100;
     }
     int knownTargetTotal = 0;
     int suitPool[4] = { 0, 0, 0, 0 };
     int poolTotal = 0;
     if (observer != NULL) {
-        buildUnknownPoolBySuitAll(observer, seatOrder, discardPile, deckWithMounts, suitPool, poolTotal);
-        for (size_t i = 0; i < observer->knownOppHand.size(); ++i) {
-            const Card& kc = observer->knownOppHand[i];
-            Player* owner = (i < observer->knownOppOwner.size()) ? observer->knownOppOwner[i] : NULL;
-            if (owner == target) {
+        view.buildUnknownSuitPool(suitPool, poolTotal);
+        const std::vector<Card>& kh = view.knownOppHand();
+        for (size_t i = 0; i < kh.size(); ++i) {
+            const Card& kc = kh[i];
+            int ownerSeat = view.knownOppOwnerSeat(i);
+            if (tSeat >= 0 && ownerSeat == tSeat) {
                 ++knownTargetTotal;
                 if (kc.red) return 100;
             }
@@ -370,7 +410,7 @@ int Game::estimateRedCardProb(Player* observer, Player* target) {
         }
         for (int s = 0; s < 4; ++s) poolTotal += suitPool[s];
     }
-    int handH = (int)target->handCards.size();
+    int handH = tv.handCount;
     int unknownH = handH - knownTargetTotal;
     if (unknownH <= 0 || poolTotal <= 0) return 0;
     int redInPool = suitPool[SUIT_HEART] + suitPool[SUIT_DIAMOND];
@@ -390,7 +430,7 @@ int Game::estimateRedCardProb(Player* observer, Player* target) {
 // · 对每个存活未知角色按 s = clamp(lordStance / 20.0, -4, 4) 计算正似然权重：
 //     wLoyal = exp(s), wRebel = exp(-s), wRenegade = exp(-0.35 * |s|) * 0.85；
 // · 递归精确枚举全部剩余合法角色分配并归一化得到边际后验概率，零近似、微秒级、100% 确定性。
-std::vector<RoleBelief> Game::computeRoleBeliefs(const Player* observer) const {
+std::vector<RoleBelief> Game::computeRoleBeliefsUncached(const Player* observer) const {
     int n = (int)seatOrder.size();
     std::vector<RoleBelief> res((size_t)n, RoleBelief{ 0.0, 0.0, 0.0 });
     if (n <= 0) return res;
@@ -474,6 +514,52 @@ std::vector<RoleBelief> Game::computeRoleBeliefs(const Player* observer) const {
         if (tot > 0.0) res[unknownSeats[k]] = RoleBelief{ a / tot, b / tot, c / tot };
     }
     return res;
+}
+
+// 公开状态指纹：beliefEpoch（覆盖 recordPublicAction/handleDeath/assignIdentities/setLord/loadSnapshot 等）
+// 叠加 lordStance/身份/阵亡/主公指针/观察者等轻量快照，防止测试或外部直接改写公开字段后命中过期缓存。
+static std::uint64_t roleBeliefStateSig(const Game* g, const Player* observer) {
+    std::uint64_t h = g->beliefEpoch * 1099511628211ULL + 1469598103934665603ULL;
+    auto mix = [&](std::uint64_t v) {
+        h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+    };
+    mix((std::uint64_t)g->seatOrder.size());
+    mix((std::uint64_t)(std::uintptr_t)observer);
+    mix((std::uint64_t)(std::uintptr_t)g->lordPlayer);
+    for (size_t i = 0; i < g->seatOrder.size(); ++i) {
+        const Player* p = g->seatOrder[i];
+        if (p == NULL) { mix(0); continue; }
+        mix((std::uint64_t)(std::uintptr_t)p);
+        mix((std::uint64_t)(p->lordStance + 256));
+        mix((std::uint64_t)p->identity);
+        mix(p->isDead ? 1ULL : 0ULL);
+        mix(p->isLord ? 2ULL : 0ULL);
+    }
+    return h;
+}
+
+const std::vector<RoleBelief>& Game::cachedRoleBeliefs(const Player* observer) const {
+    static const std::vector<RoleBelief> kEmpty;
+    if (seatOrder.empty()) return kEmpty;
+    int seat = -1;
+    for (size_t i = 0; i < seatOrder.size(); ++i) {
+        if (seatOrder[i] == observer) { seat = (int)i; break; }
+    }
+    RoleBeliefCacheSlot* slot = NULL;
+    if (seat >= 0 && seat < RoleBeliefCost::MAX_SLOTS) slot = &roleBeliefCache[seat];
+    else slot = &roleBeliefExternal;
+    std::uint64_t sig = roleBeliefStateSig(this, observer);
+    if (slot->stamp == sig && slot->observer == observer && slot->beliefs.size() == seatOrder.size()) {
+        return slot->beliefs;
+    }
+    slot->beliefs = computeRoleBeliefsUncached(observer);
+    slot->stamp = sig;
+    slot->observer = observer;
+    return slot->beliefs;
+}
+
+std::vector<RoleBelief> Game::computeRoleBeliefs(const Player* observer) const {
+    return cachedRoleBeliefs(observer);
 }
 
 // ==================== AI 拆 / 牵 / 寒冰剑：官方规则 + 记牌器 ====================
@@ -877,9 +963,13 @@ return aiPickTarget(current, CARD_GUOHECHAIQIAO);
 // （排除【火攻】本身与保留价值 >= 60 的保命牌），对目标使用【火攻】可 100% 命中；返回花色 0..3，否则 -1。
 int Game::aiHuogongKnownSuit(Player* self, Player* target) {
 if (self == NULL || target == NULL) return -1;
+PublicGameView view(this, self);
+int targetSeat = view.seatOfPlayer(target);
+if (targetSeat < 0) return -1;
 bool haveDiscardSuit[4] = { false, false, false, false };
-for (size_t i = 0; i < self->handCards.size(); ++i) {
-const Card& c = self->handCards[i];
+const std::vector<Card>& selfHand = view.selfHand();
+for (size_t i = 0; i < selfHand.size(); ++i) {
+const Card& c = selfHand[i];
 if (c.type == CARD_HUOGONG) continue;
 if (c.suit < 0 || c.suit > 3) continue;
 if (cardKeepValue(self, c.type) < 60) haveDiscardSuit[c.suit] = true;
@@ -887,10 +977,10 @@ if (cardKeepValue(self, c.type) < 60) haveDiscardSuit[c.suit] = true;
 bool any = false;
 for (int s = 0; s < 4; ++s) if (haveDiscardSuit[s]) any = true;
 if (!any) return -1;
-for (size_t i = 0; i < self->knownOppHand.size(); ++i) {
-Player* owner = (i < self->knownOppOwner.size()) ? self->knownOppOwner[i] : NULL;
-if (owner != target) continue;
-int su = self->knownOppHand[i].suit;
+const std::vector<Card>& kh = view.knownOppHand();
+for (size_t i = 0; i < kh.size(); ++i) {
+if (view.knownOppOwnerSeat(i) != targetSeat) continue;
+int su = kh[i].suit;
 if (su >= 0 && su < 4 && haveDiscardSuit[su]) return su;
 }
 return -1;
@@ -1187,6 +1277,19 @@ int Game::aiDiscardCardValue(Player* current, int handIdx) {
         if (current->general->convertTag() == "武圣" && multiSha && c.red) v += 14;
     }
     return v;
+}
+
+// 休闲 / 标准难度弃牌：只按单卡基础保留价值选择（标准叠加对手技能语境），不做组合协同估值
+int Game::aiPickDiscardIndexBasic(Player* current, bool withContext) {
+if (current == NULL || current->handCards.empty()) return -1;
+int discardIdx = 0;
+int lowest = 1000000;
+for (size_t i = 0; i < current->handCards.size(); ++i) {
+int v = withContext ? aiKeepValue(current, current->handCards[i].type)
+                    : cardKeepValue(current, current->handCards[i].type);
+if (v < lowest) { lowest = v; discardIdx = (int)i; }
+}
+return discardIdx;
 }
 
 int Game::aiPickDiscardIndex(Player* current) {

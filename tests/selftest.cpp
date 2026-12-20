@@ -116,8 +116,8 @@ int runVerify() {
                 continue;
             }
             std::string tag = std::string(modeKey(m)) + ",turn=" + std::to_string(stopAt);
-            vr.check(cut.snapshot.compare(0, 15, "SGS_SNAPSHOT 4\n") == 0,
-                     "snapshot boundary header is SGS_SNAPSHOT 4 (" + tag + ")");
+            vr.check(cut.snapshot.compare(0, 15, "SGS_SNAPSHOT 5\n") == 0,
+                     "snapshot boundary header is SGS_SNAPSHOT 5 (" + tag + ")");
             SnapshotResume res = resumeFromSnapshot(cut.snapshot);
             vr.check(res.ok, "snapshot resume ok (" + tag + "): " + res.error);
             vr.check(res.roundTrip, "snapshot round-trip stable (" + tag + ")");
@@ -285,8 +285,10 @@ int runVerify() {
         g.currentDamageCard = d1;
         g.currentTurnPlayer = p1;
         g.currentDamageSource = p2;
+        p1->aiDifficulty = AI_CASUAL;
+        p2->aiDifficulty = AI_STANDARD;
         string snap = g.saveSnapshot();
-        vr.check(snap.compare(0, 15, "SGS_SNAPSHOT 4\n") == 0, "v1212 snapshot4: header is SGS_SNAPSHOT 4");
+        vr.check(snap.compare(0, 15, "SGS_SNAPSHOT 5\n") == 0, "v140 snapshot5: header is SGS_SNAPSHOT 5");
         vr.check(snap.find("g turnNo=7 loopIdx=2 loopRounds=7 ") != string::npos
                  && snap.find(" omniscientAI=1") != string::npos
                  && snap.find(" hasDamageCard=1 ") != string::npos
@@ -298,9 +300,11 @@ int runVerify() {
         vr.check(snap.find("pflags identity=1 isLord=1 ") != string::npos,
                  "v1212 snapshot4: pflags line starts with key=value identity/isLord");
         vr.check(snap.find(" isJiuActive=1 ") != string::npos && snap.find(" aiTriedMask=31 ") != string::npos
-                 && snap.find(" lordStance=-37\n") != string::npos && snap.find(" lordStance=100\n") != string::npos
+                 && snap.find(" lordStance=-37 aiDifficulty=1\n") != string::npos
+                 && snap.find(" lordStance=100 aiDifficulty=2\n") != string::npos
+                 && snap.find(" aiDifficulty=0\n") != string::npos
                  && snap.find(" isDead=1 ") != string::npos,
-                 "v1212 snapshot4: pflags carries bool/count/lordStance/dead fields");
+                 "v140 snapshot5: pflags carries bool/count/lordStance/aiDifficulty/dead fields");
         Game g2(0);
         string err;
         vr.check(g2.loadSnapshot(snap, &err), "v1212 snapshot4: full-field snapshot loads: " + err);
@@ -322,6 +326,8 @@ int runVerify() {
                  "v1212 snapshot4: player counters/ledgers restored");
         vr.check(q2->lordStance == -37 && g2.seatAt(2)->lordStance == 58 && g2.seatAt(3)->lordStance == 100,
                  "v1212 snapshot4: lordStance values restored");
+        vr.check(q1->aiDifficulty == AI_CASUAL && q2->aiDifficulty == AI_STANDARD && q5->aiDifficulty == AI_TACTICAL,
+                 "v140 snapshot5: per-seat aiDifficulty restored (0/1/2)");
         vr.check(q5->isDead && q5->hp == 0, "v1212 snapshot4: dead flag restored");
         vr.check(q1->weapon.has_value() && samePhysicalCard(*q1->weapon, wep)
                  && q1->armor.has_value() && samePhysicalCard(*q1->armor, arm)
@@ -362,6 +368,9 @@ int runVerify() {
         expectLoadFail(snapshotReplaceField(snap, "g", "omniscientAI", "2"), "omniscientAI", "illegal omniscientAI=2");
         expectLoadFail(snapshotReplaceField(snap, "pflags", "lordStance", "101"), "lordStance out of range", "lordStance=101");
         expectLoadFail(snapshotReplaceField(snap, "pflags", "lordStance", "-101"), "lordStance out of range", "lordStance=-101");
+        expectLoadFail(snapshotReplaceField(snap, "pflags", "aiDifficulty", "3"), "aiDifficulty out of range", "aiDifficulty=3");
+        expectLoadFail(snapshotReplaceField(snap, "pflags", "aiDifficulty", "-1"), "aiDifficulty out of range", "aiDifficulty=-1");
+        expectLoadFail(snapshotRemoveField(snap, "pflags", "aiDifficulty"), "missing", "missing aiDifficulty");
         expectLoadFail(snapshotReplaceField(snap, "pflags", "identity", "99"), "identity out of range", "identity=99");
         expectLoadFail(snapshotReplaceField(snap, "g", "modeIdx", "99"), "mode index out of range", "modeIdx=99");
         expectLoadFail(snapshotReplaceField(snap, "g", "nextCardUid", "0"), "nextCardUid out of range", "nextCardUid=0");
@@ -369,9 +378,9 @@ int runVerify() {
         expectLoadFail(snapshotReplaceField(snap, "pflags", "totalDrawn", "-1"), "non-negative", "negative ledger totalDrawn=-1");
         expectLoadFail(snapshotReplaceField(snap, "g", "turnNo", "99999999999999999999"), "not a valid integer", "overflowing turnNo");
 
-        // (c) 版本拒绝：旧版 1/2/3 与未来版 99
-        const char* badVersions[] = { "1", "2", "3", "99" };
-        for (int i = 0; i < 4; ++i) {
+        // (c) 版本拒绝：旧版 1/2/3/4 与未来版 99（v1.4.0：快照升级 SGS_SNAPSHOT 5）
+        const char* badVersions[] = { "1", "2", "3", "4", "99" };
+        for (int i = 0; i < 5; ++i) {
             string badV = snapshotSetVersion(snap, badVersions[i]);
             Game tv(0);
             string verr;
@@ -422,6 +431,7 @@ int runVerify() {
     runVerifyIdentity(vr);
     runVerifyAi(vr);
     runVerifyAudit(vr);
+    runVerifyArch(vr);
     // 3) 同种子同策略重放：输出与终局逐字节一致
     for (int m = 0; m < ModeRegistry::count(); ++m) {
         for (int pol = 0; pol < 2; ++pol) {
@@ -465,12 +475,17 @@ int runFuzz(const string& modeArg, const string& policyArg, int games, uint64_t 
         int m = modes[mi];
         for (int i = 0; i < games; ++i) {
             uint64_t gameSeed = deriveSeed(deriveSeed(masterSeed, (uint64_t)(m + 1)), (uint64_t)(i + 1));
-            string transcript, error;
+            string error;
             std::vector<InputAction> recorded;
-            bool ok = runGameCaptured(gameSeed, m, scripted, transcript, error,
-                                      scripted ? &recorded : NULL);
+            // v1.4.0：正常路径走零开销静默输出（ScopedSilentOutput / NullStreambuf），不拼接巨型 transcript
+            bool ok = runGameSilent(gameSeed, m, scripted, error, scripted ? &recorded : NULL);
             ++total;
             if (!ok) {
+                // 失败重放：仍走 ScopedCoutCapture 保留完整复现日志 transcript.txt
+                string transcript, capErr;
+                std::vector<InputAction> recorded2;
+                runGameCaptured(gameSeed, m, scripted, transcript, capErr, scripted ? &recorded2 : NULL);
+                if (scripted && recorded.empty()) recorded = recorded2;
                 FailureArtifact info;
                 info.modeIdx = m;
                 info.scriptPolicy = scripted;
@@ -530,7 +545,7 @@ int runBench(const string& modeArg, int games, uint64_t masterSeed, bool omnisci
         long long sumTurns = 0;
         for (int i = 0; i < games; ++i) {
             uint64_t gameSeed = deriveSeed(deriveSeed(masterSeed, (uint64_t)(m + 1)), (uint64_t)(i + 1));
-            ScopedCoutCapture cap;
+            ScopedSilentOutput cap;
             try {
                 Game game(gameSeed);
                 game.modePreset = true;
@@ -602,12 +617,101 @@ int runBench(const string& modeArg, int games, uint64_t masterSeed, bool omnisci
     return 0;
 }
 
+// ==================== 镜像对称 A/B 评测 --bench-ab（v1.4.0） ====================
+// 对每个派生种子跑镜像两局（局 A：高手在 1 号位/蓝队；局 B：完全同种子同选将同发牌，仅互换双方难度配置），
+// 消除先手与选将随机方差，用硬数据验证 AI_TACTICAL 相对 AI_CASUAL / AI_STANDARD 的实力梯度。
+int runBenchAb(const string& modeArg, int games, uint64_t masterSeed) {
+    int m = modeFromKey(modeArg);
+    if (m != 0 && m != 2) { std::cerr << "--bench-ab supports --mode duel|team\n"; return 2; }
+    if (games <= 0) { std::cerr << "--games must be > 0\n"; return 2; }
+    bool team = (m == 2);
+    auto totalT0 = std::chrono::steady_clock::now();
+    struct AbOutcome { int strongWins = 0; int weakWins = 0; int draws = 0; };
+    AbOutcome outs[2];
+    auto runOne = [&](uint64_t gameSeed, AiDifficulty strongDiff, AiDifficulty weakDiff,
+                      bool strongIsSeat1, string& err) -> int {
+        // 返回 1=高手方胜 2=弱方胜 0=平局 -1=异常
+        try {
+            ScopedSilentOutput silent;
+            Game game(gameSeed);
+            game.modePreset = true;
+            game.setMode(ModeRegistry::get(m));
+            game.forceAllAI = true;
+            game.p1->isAI = true;
+            game.p2->isAI = true;
+            AiDifficulty blue = strongIsSeat1 ? strongDiff : weakDiff;
+            AiDifficulty red = strongIsSeat1 ? weakDiff : strongDiff;
+            if (team) {
+                // setupTeamSeats 按 seatOrder 下标应用预设：0=1号位/蓝, 1=2号位/红, 2=3号位/红, 3=4号位/蓝
+                AiDifficulty preset[4] = { blue, red, red, blue };
+                game.seatDifficultyPreset.assign(preset, preset + 4);
+            } else {
+                game.p1->aiDifficulty = blue;
+                game.p2->aiDifficulty = red;
+            }
+            Player* winner = game.run();
+            int winnerSide = -1;
+            if (winner != NULL) {
+                if (team) winnerSide = (winner->team == 0) ? 0 : 1;
+                else winnerSide = (winner == game.p1) ? 0 : 1;
+            }
+            if (winnerSide < 0) return 0;
+            bool strongWon = strongIsSeat1 ? (winnerSide == 0) : (winnerSide == 1);
+            return strongWon ? 1 : 2;
+        } catch (const InvariantViolation& e) {
+            err = string("InvariantViolation: ") + e.what(); return -1;
+        } catch (const std::exception& e) {
+            err = string("std::exception: ") + e.what(); return -1;
+        } catch (...) {
+            err = "unknown exception"; return -1;
+        }
+    };
+    const AiDifficulty strong = AI_TACTICAL;
+    const AiDifficulty weaks[2] = { AI_CASUAL, AI_STANDARD };
+    const char* labels[2] = { "TACTICAL vs CASUAL", "TACTICAL vs STANDARD" };
+    long long totalGames = 0;
+    for (int i = 0; i < games; ++i) {
+        uint64_t gameSeed = deriveSeed(deriveSeed(masterSeed, (uint64_t)(m + 1)), (uint64_t)(i + 1));
+        for (int w = 0; w < 2; ++w) {
+            for (int side = 0; side < 2; ++side) {
+                string err;
+                int r = runOne(gameSeed, strong, weaks[w], side == 0, err);
+                if (r < 0) {
+                    std::cerr << "BENCH-AB FAILURE mode=" << modeKey(m) << " game=" << i
+                              << " seed=" << gameSeed << " " << err << "\n";
+                    return 1;
+                }
+                if (r == 1) outs[w].strongWins++;
+                else if (r == 2) outs[w].weakWins++;
+                else outs[w].draws++;
+                ++totalGames;
+            }
+        }
+    }
+    auto totalT1 = std::chrono::steady_clock::now();
+    long long totalMs = std::chrono::duration_cast<std::chrono::milliseconds>(totalT1 - totalT0).count();
+    std::cout << "=== sgs_selftest --bench-ab (mirrored paired, games/pair=" << games
+              << ", mode=" << modeKey(m) << ", seed=" << masterSeed << ") ===\n";
+    std::cout << std::fixed << std::setprecision(1);
+    for (int w = 0; w < 2; ++w) {
+        int n = outs[w].strongWins + outs[w].weakWins + outs[w].draws;
+        double rate = (n > 0) ? 100.0 * outs[w].strongWins / n : 0.0;
+        int net = outs[w].strongWins - outs[w].weakWins;
+        std::cout << "  [" << labels[w] << "] strongWins=" << outs[w].strongWins << " (" << rate << "%)"
+                  << " weakWins=" << outs[w].weakWins << " draw=" << outs[w].draws
+                  << " netDiff=" << (net >= 0 ? "+" : "") << net << " / " << n << " games\n";
+    }
+    std::cout << "bench-ab OK: " << totalGames << " games total, " << totalMs << " ms\n";
+    return 0;
+}
+
 void printUsage() {
     std::cout << "sgs_selftest - deterministic fuzz / replay / bench / invariant oracle\n"
               << "Usage:\n"
               << "  sgs_selftest --verify\n"
               << "  sgs_selftest --fuzz [--games N] [--mode all|duel|barrage|team|identity5|identity8] [--policy ai|script] [--seed S] [--out DIR]\n"
               << "  sgs_selftest --bench [--games N] [--mode all|duel|barrage|team|identity5|identity8] [--seed S] [--omniscient]\n"
+              << "  sgs_selftest --bench-ab [--games N] [--mode duel|team] [--seed S]   (mirrored difficulty A/B)\n"
               << "  sgs_selftest --replay <gameSeedDecimal> [--mode duel|barrage|team|identity5|identity8] [--policy ai|script] [--out DIR]\n";
 }
 
@@ -618,7 +722,9 @@ int main(int argc, char** argv) {
     bool doVerify = false;
     bool doFuzz = false;
     bool doBench = false;
+    bool doBenchAb = false;
     bool doReplay = false;
+    bool modeSet = false;
     bool omniscient = false;
     bool gamesSet = false;
     bool seedSet = false;
@@ -634,13 +740,14 @@ int main(int argc, char** argv) {
         if (a == "--verify") doVerify = true;
         else if (a == "--fuzz") doFuzz = true;
         else if (a == "--bench") doBench = true;
+        else if (a == "--bench-ab") doBenchAb = true;
         else if (a == "--omniscient") omniscient = true;
         else if (a == "--replay") {
             doReplay = true;
             if (i + 1 >= argc) { std::cerr << "--replay requires <gameSeed>\n"; return 2; }
             replaySeed = std::strtoull(argv[++i], NULL, 10);
         } else if (a == "--games" && i + 1 < argc) { games = std::atoi(argv[++i]); gamesSet = true; }
-        else if (a == "--mode" && i + 1 < argc) modeArg = argv[++i];
+        else if (a == "--mode" && i + 1 < argc) { modeArg = argv[++i]; modeSet = true; }
         else if (a == "--policy" && i + 1 < argc) policyArg = argv[++i];
         else if (a == "--seed" && i + 1 < argc) { seed = std::strtoull(argv[++i], NULL, 10); seedSet = true; }
         else if (a == "--out" && i + 1 < argc) outDir = argv[++i];
@@ -655,6 +762,11 @@ int main(int argc, char** argv) {
             std::cerr << "invalid --mode: " << modeArg << "\n"; return 2;
         }
         return runBench(modeArg, games, seed, omniscient);
+    }
+    if (doBenchAb) {
+        if (!gamesSet) games = 200;
+        if (!seedSet) seed = 20261400ULL;
+        return runBenchAb(modeSet ? modeArg : string("duel"), games, seed);
     }
     if (doReplay) {
         int m = modeFromKey(modeArg == "all" ? "duel" : modeArg);

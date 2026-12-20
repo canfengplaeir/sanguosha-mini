@@ -253,7 +253,13 @@ inline void considerAction(AiCandidate& best, AiActionKind kind, int score, int 
 } // namespace
 
 // ==================== AI 核心出牌逻辑（v1.3.0 候选动作 EV 评分器） ====================
+// 入口：按 Player::aiDifficulty 分派——休闲走 aiPlayPhaseCasual，标准/高手共用 EV 评分器（tactical 控制高级项）。
 void Game::aiPlayPhase(Player* current, Player* opponent) {
+    if (current == NULL) return;
+    if (current->aiDifficulty == AI_CASUAL) { aiPlayPhaseCasual(current, opponent); return; }
+    aiPlayPhaseCore(current, opponent, current->aiDifficulty == AI_TACTICAL);
+}
+void Game::aiPlayPhaseCore(Player* current, Player* opponent, bool tactical) {
     cout << "\n[AI 出牌阶段] " << current->name << " 思考中..." << endl;
     if (isMultiPlayerMode()) {
         opponent = aiPickPrimaryEnemy(current);
@@ -339,7 +345,7 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
                 considerAction(best, AI_ACT_TAO, 108, 0, current);
             } else {
                 bool holdForAlly = false;
-                if (isMultiPlayerMode() && !isOverflow && current->countCard(CARD_TAO) <= 1) {
+                if (tactical && isMultiPlayerMode() && !isOverflow && current->countCard(CARD_TAO) <= 1) {
                     for (size_t k = 0; k < seatOrder.size(); ++k) {
                         Player* q = seatOrder[k];
                         if (q != NULL && !q->isDead && q != current && aiIsAlly(current, q) && q->hp <= 1) {
@@ -449,10 +455,10 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
             } else {
                 liannuCanHit = (!opponent->isDead && shaInRange);
             }
-            bool protectLiannu = (current->weaponType() == CARD_ZHUGE_LIANNU && usableShaCount >= 2 && liannuCanHit);
+            bool protectLiannu = (tactical && current->weaponType() == CARD_ZHUGE_LIANNU && usableShaCount >= 2 && liannuCanHit);
             if (protectLiannu) curWScore += 70;
-            bool hasXiaoji = (current->general != NULL && current->general->hasXiaoji());
-            bool lianyingSingleEquip = (current->general != NULL && current->general->hasLianying()
+            bool hasXiaoji = (tactical && current->general != NULL && current->general->hasXiaoji());
+            bool lianyingSingleEquip = (tactical && current->general != NULL && current->general->hasLianying()
                 && current->handCards.size() == 1
                 && (isWeaponCard(current->handCards[0].type) || isArmorCard(current->handCards[0].type) || isMountCard(current->handCards[0].type)));
             int tuxiBonus = aiEnemyHasTuxi(current) ? 15 : 0;
@@ -475,7 +481,7 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
                     if ((t == CARD_QINGGANG && opponent->hasArmor()) || (t == CARD_ZHUQUE && opponent->armorType() == CARD_TENGJIA)) ev = max(ev, 90);
                 } else if (isArmorCard(t)) {
                     int s = armorScoreVsEnemies(current, t) + tuxiBonus;
-                    bool swapBaiyinHeal = (current->armorType() == CARD_BAIYIN_SHI && current->hp < current->maxHp);
+                    bool swapBaiyinHeal = (tactical && current->armorType() == CARD_BAIYIN_SHI && current->hp < current->maxHp);
                     if (swapBaiyinHeal) s += (current->hp <= 1) ? 55 : ((current->hp <= 2) ? 38 : 26);
                     bool xiaojiArmor = (hasXiaoji && current->hasArmor() && !(current->hp <= 1 && current->armorType() != CARD_BAIYIN_SHI));
                     if (xiaojiArmor) s += 24;
@@ -607,7 +613,7 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
             Player* hg = aiPickTarget(current, CARD_HUOGONG);
             if (hg != NULL && !hg->handCards.empty()) {
                 int matched = 0, poolTotal = 0;
-                int knownSuit = aiHuogongKnownSuit(current, hg);
+                int knownSuit = tactical ? aiHuogongKnownSuit(current, hg) : -1; // 标准难度不启用明牌火攻必中连招
                 int pHuo = estimateHuogong(current, hg, matched, poolTotal);
                 int huoThreshold = (hg->hp <= 1) ? 35 : 50;
                 bool ownSuit[4] = { false, false, false, false };
@@ -634,8 +640,8 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
                 }
             }
         }
-        // (5d) 【酒杀】连招（高于普通杀与决斗，低于逼闪的万箭齐发）
-        {
+        // (5d) 【酒杀】连招（高手档专属：高于普通杀与决斗，低于逼闪的万箭齐发）
+        if (tactical) {
             int jiuBonus = 0;
             if (aiCanJiuSha(current, opponent, pShan, glR2, &jiuBonus)) {
                 considerAction(best, AI_ACT_JIU_SHA, 78 + min(5, jiuBonus), 0, opponent);
@@ -687,7 +693,7 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
         // ==================== 6. 武将主动技能（含低成本回血与控制） ====================
         if (current->general != NULL) {
             // 华佗【青囊】（低成本回血，健康缺血时高于吃桃）
-            if (current->general->isQingnang() && !current->qingnangUsed && !(current->aiTriedMask & 4)
+            if (current->general->isQingnang() && !current->qingnangUsed && !(current->aiTriedMask & AI_TRIED_QINGNANG)
                 && !current->handCards.empty()) {
                 Player* bestHeal = NULL;
                 int lowestCardVal = 1000;
@@ -706,7 +712,7 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
                 }
             }
             // 孙尚香【结姻】（双回血，健康缺血时高于吃桃）
-            if (current->general->isJieyin() && !current->jieyinUsed && !(current->aiTriedMask & 2)
+            if (current->general->isJieyin() && !current->jieyinUsed && !(current->aiTriedMask & AI_TRIED_JIEYIN)
                 && current->handCards.size() >= 2) {
                 Player* bestMale = NULL;
                 for (size_t k = 0; k < seatOrder.size(); ++k) {
@@ -728,7 +734,7 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
                 }
             }
             // 刘备【仁德】
-            if (current->general->isRende() && !(current->aiTriedMask & 1) && !current->handCards.empty()) {
+            if (current->general->isRende() && !(current->aiTriedMask & AI_TRIED_RENDE) && !current->handCards.empty()) {
                 Player* ally = NULL;
                 for (size_t k = 0; k < seatOrder.size(); ++k) {
                     Player* q = seatOrder[k];
@@ -743,7 +749,7 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
                 }
             }
             // 貂蝉【离间】
-            if (current->general->isLijian() && !current->lijianUsed && !(current->aiTriedMask & 8)
+            if (current->general->isLijian() && !current->lijianUsed && !(current->aiTriedMask & AI_TRIED_LIJIAN)
                 && ownCardCount(current) > 0) {
                 int foeMales = 0, nonKc = 0;
                 for (size_t k = 0; k < seatOrder.size(); ++k) {
@@ -756,7 +762,7 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
                 if (foeMales >= 2 && nonKc >= 1) considerAction(best, AI_ACT_LIJIAN, 72, 0, opponent);
             }
             // 周瑜【反间】
-            if (current->general->isFanjian() && !current->fanjianUsed && !(current->aiTriedMask & 16)
+            if (current->general->isFanjian() && !current->fanjianUsed && !(current->aiTriedMask & AI_TRIED_FANJIAN)
                 && current->handCards.size() >= 2) {
                 bool twoSuits = false;
                 for (size_t k = 1; k < current->handCards.size(); ++k) {
@@ -931,23 +937,23 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
             break;
         }
         case AI_ACT_RENDE:
-            current->aiTriedMask |= 1;
+            current->aiTriedMask |= AI_TRIED_RENDE;
             useRendeSkill(current);
             break;
         case AI_ACT_JIEYIN:
-            current->aiTriedMask |= 2;
+            current->aiTriedMask |= AI_TRIED_JIEYIN;
             useJieyinSkill(current);
             break;
         case AI_ACT_QINGNANG:
-            current->aiTriedMask |= 4;
+            current->aiTriedMask |= AI_TRIED_QINGNANG;
             useQingnangSkill(current);
             break;
         case AI_ACT_LIJIAN:
-            current->aiTriedMask |= 8;
+            current->aiTriedMask |= AI_TRIED_LIJIAN;
             useLijianSkill(current);
             break;
         case AI_ACT_FANJIAN:
-            current->aiTriedMask |= 16;
+            current->aiTriedMask |= AI_TRIED_FANJIAN;
             useFanjianSkill(current);
             break;
         case AI_ACT_JIJIANG:
@@ -975,6 +981,97 @@ void Game::aiPlayPhase(Player* current, Player* opponent) {
             safetyLimit = 0;
             break;
         }
+    }
+    cout << "AI 评估：出牌阶段结束。" << endl;
+}
+
+// ==================== 休闲/入门 AI 出牌（v1.4.0 AI_CASUAL）====================
+// 基础直接出牌逻辑：回血 → 无中 → 简单换装（空槽或更高基础分）→ 顺手/过河 → 有效【杀】→ 低风险决斗 → 安全 AOE；
+// 不启用精确贝叶斯槽位消元、不进行酒杀/丈八/转化杀/明牌火攻/铁索传导/武将主动技能等高级连招与装备技能联动。
+void Game::aiPlayPhaseCasual(Player* current, Player* opponent) {
+    if (current == NULL) return;
+    cout << "\n[AI 出牌阶段·休闲] " << current->name << " 思考中..." << endl;
+    if (isMultiPlayerMode()) {
+        opponent = aiPickPrimaryEnemy(current);
+        if (opponent == NULL) { cout << "  没有可攻击的角色，结束出牌阶段。" << endl; return; }
+    } else if (opponent == NULL || opponent->isDead) {
+        return;
+    }
+    int safetyLimit = 40;
+    while (safetyLimit-- > 0) {
+        if (current->isDead) break;
+        if (isIdentityMode() && mode != NULL && mode->isGameOver(this)) break;
+        if (isMultiPlayerMode()) {
+            opponent = aiPickPrimaryEnemy(current);
+            if (opponent == NULL) break;
+        } else if (opponent == NULL || opponent->isDead) break;
+        // 1) 回血
+        if (current->hp < current->maxHp && current->findCard(CARD_TAO) != -1) { useTao(current); continue; }
+        // 2) 无中生有
+        if (current->findCard(CARD_WUZHONGSHENGYOU) != -1) { useWuzhongshengyou(current); continue; }
+        // 3) 简单换装：只看空槽或更高基础评分（不计算枭姬/白银狮子/连营/连弩保护）
+        {
+            int bestIdx = -1, bestGain = 0;
+            for (size_t i = 0; i < current->handCards.size(); ++i) {
+                CardType t = current->handCards[i].type;
+                int gain = 0;
+                if (isWeaponCard(t)) {
+                    int curS = current->hasWeapon() ? weaponScoreVsEnemies(current, (CardType)current->weaponType()) : 0;
+                    int s = weaponScoreVsEnemies(current, t);
+                    if (s > curS) gain = s - curS;
+                } else if (isArmorCard(t)) {
+                    int curS = current->hasArmor() ? armorScoreVsEnemies(current, (CardType)current->armorType()) : 0;
+                    int s = armorScoreVsEnemies(current, t);
+                    if (s > curS) gain = s - curS;
+                } else if (isMountCard(t)) {
+                    bool empty = isOffMountCard(t) ? !current->hasOffMount() : !current->hasDefMount();
+                    int curS = 0;
+                    if (!empty) {
+                        CardType curMt = isOffMountCard(t) ? (CardType)current->offMountType() : (CardType)current->defMountType();
+                        curS = mountScoreVsEnemies(current, curMt);
+                    }
+                    int s = mountScoreVsEnemies(current, t);
+                    if (s > curS) gain = s - curS;
+                }
+                if (gain > bestGain) { bestGain = gain; bestIdx = (int)i; }
+            }
+            if (bestIdx >= 0) { equipCard(current, bestIdx); continue; }
+        }
+        // 4) 顺手牵羊 / 过河拆桥
+        if (current->findCard(CARD_SHUNSHOU) != -1) {
+            Player* st = aiPickTarget(current, CARD_SHUNSHOU);
+            if (st != NULL && aiWorthDisrupting(st, true, current)) { useShunshou(current, st); continue; }
+        }
+        if (current->findCard(CARD_GUOHECHAIQIAO) != -1) {
+            Player* gt = aiPickTarget(current, CARD_GUOHECHAIQIAO);
+            if (gt != NULL && aiWorthDisrupting(gt, false, current)) { useGuohe(current, gt); continue; }
+        }
+        // 5) 有效【杀】
+        bool canSha = (current->weaponType() == CARD_ZHUGE_LIANNU || current->shaUsedCount < shaLimitFor(current));
+        if (canSha && inShaRange(current, opponent) && !kongchengBlocks(opponent) && aiHasEffectiveSha(current, opponent)) {
+            useSha(current, opponent); continue;
+        }
+        // 6) 低风险决斗（对手【杀】期望不高且自己不会自杀）
+        if (current->findCard(CARD_JU_DUEL) != -1 && !kongchengBlocks(opponent)) {
+            Player* dt = aiPickTarget(current, CARD_JU_DUEL);
+            if (dt != NULL) {
+                int pShaC = estimateResponse(current, dt, CARD_SHA);
+                bool noSuicide = !(current->hp <= 1 && current->countCard(CARD_SHA) == 0 && !dt->handCards.empty());
+                if (noSuicide && pShaC <= 50) { useDuel(current, dt); continue; }
+            }
+        }
+        // 7) 安全 AOE（多人模式仍校验阵营期望收益，避免误伤友方）
+        if (current->findCard(CARD_NANMANRUQIN) != -1) {
+            bool ok = !isMultiPlayerMode() ? (opponent->armorType() != CARD_TENGJIA)
+                                           : (teamAoeValue(current, CARD_NANMANRUQIN) >= 0.5);
+            if (ok) { useNanman(current, opponent); continue; }
+        }
+        if (current->findCard(CARD_WANJIANQIFA) != -1) {
+            bool ok = !isMultiPlayerMode() ? (opponent->armorType() != CARD_TENGJIA)
+                                           : (teamAoeValue(current, CARD_WANJIANQIFA) >= 0.5);
+            if (ok) { useWanjian(current, opponent); continue; }
+        }
+        break;
     }
     cout << "AI 评估：出牌阶段结束。" << endl;
 }

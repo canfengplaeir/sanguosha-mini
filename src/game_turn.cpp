@@ -1,6 +1,7 @@
 #include "game.h"
 #include "console.h"
 #include "ai.h"
+#include "controller.h"
 using namespace std;
 
 // ==================== 濒死结算 ====================
@@ -343,8 +344,10 @@ currentPhase = PHASE_PLAY;
 if (!skipPlayPhase) {
 if (current->general != NULL && current->general->onPlayPhase(current, opponent)) {
 cout << "  [" << current->generalName() << "] 技能接管了出牌阶段。" << endl;
-} else if (current->isAI) aiPlayPhase(current, opponent);
-else playPhase(current, opponent);
+} else {
+Player* oppRef = opponent;
+controllerFor(current).runPlayPhase(*this, current, oppRef);
+}
 } else cout << current->name << " 的出牌阶段被跳过！" << endl;
 // 身份局：出牌阶段中主公阵亡（胜负已分）→ 立即终止后续流程
 if (isIdentityMode() && mode != NULL && mode->isGameOver(this)) {

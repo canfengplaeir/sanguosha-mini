@@ -78,8 +78,12 @@ bool prevHas;
 Card prevCard;
 };
 
+class PlayerController;
+
 class Game {
 public:
+// 控制器分派（定义于 controller.cpp）：AI 玩家返回 AiController，人类返回 HumanConsoleController
+PlayerController& controllerFor(Player* p);
 public:
 // 所有权统一由 unique_ptr 管理；p1 / p2 为指向同一对象的非拥有句柄（规则代码与测试中直接使用）
 std::unique_ptr<Player> p1Owner;
@@ -118,6 +122,27 @@ Player* currentDamageSource = NULL;
 void dealSkillDamage(Player* source, Player* target, int dmg, int elem = ELEM_NONE);
 bool modePreset = false;      // 模式已由外部指定，跳过 chooseMode()
 bool omniscientAI = false;    // 身份局 AI 是否开启全知视角（默认 false：只用公开信息与 lordStance 信念；true 退化为 sameTeam）
+AiDifficulty defaultAiDifficulty = AI_TACTICAL; // 新建/重置玩家时继承的默认 AI 难度（可逐座位覆盖以做 A/B 对战）
+std::vector<AiDifficulty> seatDifficultyPreset; // 可选的逐座位难度预设（按 seatOrder 下标；空则全部继承 defaultAiDifficulty）
+// ==================== 身份局信念缓存（v1.4.0） ====================
+std::uint64_t beliefEpoch = 1; // 公开身份信息版本号：lordStance/阵亡/身份分配/主公变更/快照提交时递增
+struct RoleBeliefCacheSlot {
+    std::uint64_t stamp = 0;
+    const Player* observer = nullptr;
+    std::vector<RoleBelief> beliefs;
+};
+struct RoleBeliefCost { static const int MAX_SLOTS = 16; };
+mutable RoleBeliefCacheSlot roleBeliefCache[RoleBeliefCost::MAX_SLOTS]; // 按观察者座位下标缓存
+mutable RoleBeliefCacheSlot roleBeliefExternal;                          // 非座位/空观察者兜底槽
+// 带 beliefEpoch + 公开状态指纹的缓存版身份信念（结果与 computeRoleBeliefsUncached 逐位一致）
+const std::vector<RoleBelief>& cachedRoleBeliefs(const Player* observer) const;
+std::vector<RoleBelief> computeRoleBeliefsUncached(const Player* observer) const;
+// 公开身份信息变化时调用：递增版本号并清空缓存槽
+void invalidateRoleBeliefCache() {
+++beliefEpoch;
+for (int i = 0; i < RoleBeliefCost::MAX_SLOTS; ++i) { roleBeliefCache[i].stamp = 0; roleBeliefCache[i].observer = nullptr; roleBeliefCache[i].beliefs.clear(); }
+roleBeliefExternal.stamp = 0; roleBeliefExternal.observer = nullptr; roleBeliefExternal.beliefs.clear();
+}
 // ==================== 身份局铺路：主公 / 身份 / 拼点 ====================
 Player* lordPlayer = NULL;    // 当前主公（无主公时为 NULL）
 void setLord(Player* p);                                  // 设为主公：体力上限+1并回复1点体力，身份置为主公
@@ -193,7 +218,11 @@ void showGameSummary(Player* winner, int turns);
 // 完整状态快照（文本，版本化）：可在任意完整回合边界保存，loadSnapshot 恢复后 runLoop 续跑
 std::string saveSnapshot() const;
 bool loadSnapshot(const std::string& text, std::string* error = NULL);
+bool aiShouldUseWuxieImpl(Player* self, Player* target, CardType t, bool asCounter, bool holdLastForJudge);
 bool aiShouldUseWuxie(Player* self, Player* target, CardType t, bool asCounter);
+bool aiShouldUseWuxieTactical(Player* self, Player* target, CardType t, bool asCounter);
+bool aiShouldUseWuxieStandard(Player* self, Player* target, CardType t, bool asCounter);
+bool aiShouldUseWuxieCasual(Player* self, Player* target, CardType t, bool asCounter);
 // 出牌阶段“手牌编号直选”的强制选牌下标：-1 表示无；选牌菜单命中该下标时直接返回并清零
 int forcedPickIdx = -1;
 // 尝试把 current 手牌 rawIdx 当作一张牌直接打出（直选输入的核心分发）
@@ -288,7 +317,10 @@ bool aiShouldKurou(Player* current, Player* opponent);                      // �
 std::vector<int> aiPickZhihengCards(Player* current, Player* opponent);    // 孙权：制衡要弃哪些手牌
 int aiPickQixiCard(Player* current, Player* opponent, bool targetingAllyJudge); // 甘宁：哪张黑牌拿来奇袭
 Player* aiPickDisruptTarget(Player* current, bool toThief);                // 2v2：拆/顺目标（优先帮队友解乐/兵/闪电）
-void aiPlayPhase(Player* current, Player* opponent);
+void aiPlayPhase(Player* current, Player* opponent);                     // 出牌阶段入口：按 current->aiDifficulty 分派
+void aiPlayPhaseCore(Player* current, Player* opponent, bool tactical);  // EV 评分器主循环（tactical=false 时为标准难度：关闭连招/明牌火攻/弃牌协同等高级项）
+void aiPlayPhaseCasual(Player* current, Player* opponent);               // 休闲/入门：基础直接出牌逻辑
+int aiPickDiscardIndexBasic(Player* current, bool withContext);          // 休闲/标准弃牌：cardKeepValue（标准叠加对手技能语境 aiKeepValue），无组合协同
 int playerPickHandCard(Player* p, const std::vector<int>& candidates, const std::string& prompt, bool allowCancel);
 bool playerPickTwoHandCards(Player* p, const std::string& title, int &first, int &second);
 int playerPickTypeCard(Player* p, CardType t, const std::string& title, bool allowCancel);

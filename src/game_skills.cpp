@@ -1,6 +1,7 @@
 #include "game.h"
 #include "console.h"
 #include "ai.h"
+#include "ai_view.h"
 using namespace std;
 
 // ==================== 标准版扩展武将：主动技能实现 ====================
@@ -259,6 +260,7 @@ p->maxHp += 1; // 官方：主公的体力上限 +1，并回复1点体力
 p->hp += 1;
 }
 p->identity = ID_LORD;
+invalidateRoleBeliefCache();
 cout << "  【主公】" << p->name << "（" << p->generalName() << "）成为主公，体力上限 +1（" << p->hp << "/" << p->maxHp << "）。" << endl;
 }
 
@@ -316,6 +318,7 @@ if (p == NULL) continue;
 if (i > 0) cout << "，";
 cout << (i + 1) << "号位 " << p->name << "=" << (p->isLord ? "主公" : "身份未知");
 }
+invalidateRoleBeliefCache(); // 身份重新分配：清空缓存并按新身份/主公重算
 cout << "（其余身份隐藏，结算时揭示）。" << endl;
 }
 
@@ -1011,21 +1014,26 @@ return true;
 //   unknownH      = max(0, source 手牌张数 - knownTotal)；remTotal = Σ remSuit
 //   unknownH <= 0 或 remTotal <= 0 时退化为 expected[s] = knownSuit[s]；取严格最大值（并列取最小花色下标，确定性）。
 int Game::aiPickFanjianSuit(Player* observer, Player* source) {
+// 全程通过 PublicGameView 只读公开信息（自己手牌/明牌记忆/公开牌区/牌堆分布 + source 的公开手牌张数），
+// 编译期保证无法访问 source 的隐藏手牌牌面。
+PublicGameView view(this, observer);
+int sourceSeat = (source != NULL) ? view.seatOfPlayer(source) : -1;
 int knownSuit[4] = { 0, 0, 0, 0 };
 int otherKnownSuit[4] = { 0, 0, 0, 0 };
 int knownTotal = 0;
 if (observer != NULL) {
-for (size_t i = 0; i < observer->knownOppHand.size(); ++i) {
-const Card& c = observer->knownOppHand[i];
+const std::vector<Card>& kh = view.knownOppHand();
+for (size_t i = 0; i < kh.size(); ++i) {
+const Card& c = kh[i];
 if (c.suit < 0 || c.suit > 3) continue;
-Player* owner = (i < observer->knownOppOwner.size()) ? observer->knownOppOwner[i] : NULL;
-if (source != NULL && owner == source) { knownSuit[c.suit]++; knownTotal++; }
-else if (owner != NULL && owner != source) otherKnownSuit[c.suit]++;
+int ownerSeat = view.knownOppOwnerSeat(i);
+if (source != NULL && sourceSeat >= 0 && ownerSeat == sourceSeat) { knownSuit[c.suit]++; knownTotal++; }
+else if (ownerSeat >= 0 && ownerSeat != sourceSeat) otherKnownSuit[c.suit]++;
 }
 }
 int suitPool[4] = { 0, 0, 0, 0 };
 int poolTotal = 0;
-if (observer != NULL) buildUnknownPoolBySuitAll(observer, seatOrder, discardPile, deckWithMounts, suitPool, poolTotal);
+if (observer != NULL) view.buildUnknownSuitPool(suitPool, poolTotal);
 int remSuit[4] = { 0, 0, 0, 0 };
 int remTotal = 0;
 for (int s = 0; s < 4; ++s) {
@@ -1034,7 +1042,7 @@ if (rem < 0) rem = 0;
 remSuit[s] = rem;
 remTotal += rem;
 }
-int handSize = (source != NULL) ? (int)source->handCards.size() : 0; // 仅使用公开的手牌张数
+int handSize = (source != NULL && sourceSeat >= 0) ? view.playerBySeat(sourceSeat).handCount : 0; // 仅使用公开的手牌张数
 int unknownH = handSize - knownTotal;
 if (unknownH < 0) unknownH = 0;
 double expected[4];

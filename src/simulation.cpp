@@ -59,7 +59,7 @@ void runAiSelfPlaySimulation() {
         vector<int> identities;
         int identityWin = IDW_NONE;
         {
-            ScopedCoutCapture cap; // 吞掉整局输出，实现静默模拟
+            ScopedSilentOutput cap; // 零开销静默输出（v1.4.0：NullStreambuf，不分配/不拼接字符串）
             winner = game.run();
             turns = game.turnNo;
             identityWin = game.identityWinner();

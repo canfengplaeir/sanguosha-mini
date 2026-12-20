@@ -1,10 +1,12 @@
 #include "game.h"
 #include "console.h"
 #include "ai.h"
+#include "controller.h"
 using namespace std;
 
 // ==================== 显示双方状态 ====================
 void Game::showBothStatus() {
+if (isOutputSilent()) return; // 零开销静默模式：连状态字符串都不拼装（v1.4.0）
 cout << "\n╔══════════════════ 场 上 状 态 ══════════════════╗" << endl;
 cout << seatMapText(currentTurnPlayer);
 for (size_t k = 0; k < seatOrder.size(); ++k) {
@@ -641,8 +643,11 @@ if (current->isDead) return; // [修复3] 死人不弃牌
 if (current->general != NULL && current->general->isKeji() && !current->usedShaThisTurn) {
 bool useKeji = false;
 if (current->isAI) {
-useKeji = true;
-cout << "\n[弃牌阶段] AI 决策(克己)：" << current->name << " 本回合未使用/打出过【杀】，发动【克己】跳过弃牌阶段。" << endl;
+// AI 仅在无需弃牌或手牌未过度堆积时发动【克己】：避免极端长局里只囤不弃把牌堆/弃牌堆同时吸干
+int kejiHandLimit = max(1, current->hp) + mode->handLimitBonus();
+useKeji = ((int)current->handCards.size() <= kejiHandLimit + 6);
+if (useKeji) cout << "\n[弃牌阶段] AI 决策(克己)：" << current->name << " 本回合未使用/打出过【杀】，发动【克己】跳过弃牌阶段。" << endl;
+else cout << "\n[弃牌阶段] AI 决策(克己)：" << current->name << " 手牌 " << current->handCards.size() << " 张过多，不发动【克己】，正常弃牌。" << endl;
 } else {
 useKeji = confirm(current, "你本回合未使用或打出过【杀】，是否发动【克己】跳过弃牌阶段?");
 }
@@ -701,8 +706,9 @@ cout << "\n[弃牌阶段] " << current->name << " 手牌数(" << handSize
 << ")超过体力值(" << current->hp << ")，需要弃置 " << (handSize - handLimit) << " 张牌。" << endl;
 if (current->isAI) {
 while ((int)current->handCards.size() > handLimit) {
-// AI 弃牌：手牌结构协同估值（连弩保杀 / 酒杀配对 / 残血保桃闪无懈 / 花色多样）
-int discardIdx = aiPickDiscardIndex(current);
+// AI 弃牌：由控制器按难度档位选择（高手=手牌结构协同估值；标准/休闲=基础保留价值）
+int discardIdx = controllerFor(current).decideDiscard(*this, current);
+if (discardIdx < 0) discardIdx = aiPickDiscardIndex(current);
 if (discardIdx < 0) discardIdx = 0;
 cout << "AI 弃置了: " << cardLabel(current->handCards[discardIdx]) << endl;
 current->takeHandCardAt(discardIdx, true);
